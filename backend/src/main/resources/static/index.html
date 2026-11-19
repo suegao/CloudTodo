@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CloudTodo - 云端待办</title>
-  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/styles.css?v=2">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
 </head>
 <body>
@@ -61,6 +61,10 @@
         <nav class="sidebar-nav" id="list-nav"></nav>
       </div>
       <div class="sidebar-footer">
+        <label class="setting-line" title="开启后，在任何视图新建的任务都会默认加入“我的一天”">
+          <input type="checkbox" id="setting-default-myday">
+          <span>新任务默认加入我的一天</span>
+        </label>
         <div class="sync-status" id="sync-status">
           <span id="sync-dot" class="sync-dot"></span>
           <span id="sync-text">等待同步…</span>
@@ -86,7 +90,11 @@
         </div>
       </header>
       <div class="quick-add">
-        <input id="quick-add-input" type="text" placeholder="添加任务，回车创建（如：买牛奶）">
+        <div class="quick-add-box">
+          <span class="quick-add-icon">＋</span>
+          <input id="quick-add-input" type="text" placeholder="添加任务，回车创建（如：买牛奶）">
+          <button id="btn-quick-detail" class="btn btn-text quick-detail-btn" type="button" title="带参数详细创建">详细 ⚙</button>
+        </div>
       </div>
       <div id="task-list" class="task-list"></div>
     </main>
@@ -157,6 +165,59 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/js/app.js"></script>
+
+  <!-- ==================== 详细创建任务弹窗 ==================== -->
+  <div id="create-modal" class="modal-mask hidden">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title">新建任务</span>
+        <button id="create-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-block">
+          <span class="field-label">任务标题</span>
+          <input id="create-title" class="text-input" type="text" placeholder="准备做什么？" maxlength="512">
+        </label>
+        <div class="modal-grid">
+          <label class="field-block">
+            <span class="field-label">所属清单</span>
+            <select id="create-list" class="text-input"></select>
+          </label>
+          <label class="field-block">
+            <span class="field-label">截止日期</span>
+            <input id="create-due" class="text-input" type="date">
+          </label>
+          <label class="field-block">
+            <span class="field-label">提醒时间</span>
+            <input id="create-reminder" class="text-input" type="datetime-local">
+          </label>
+          <label class="field-block">
+            <span class="field-label">重复</span>
+            <select id="create-repeat" class="text-input">
+              <option value="NONE">不重复</option>
+              <option value="DAILY">每天</option>
+              <option value="WEEKLY">每周</option>
+              <option value="MONTHLY">每月</option>
+              <option value="YEARLY">每年</option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-checks">
+          <label class="check-line"><input type="checkbox" id="create-important"><span>⭐ 重要</span></label>
+          <label class="check-line"><input type="checkbox" id="create-myday"><span>☀ 加入我的一天</span></label>
+        </div>
+        <label class="field-block">
+          <span class="field-label">备注</span>
+          <textarea id="create-notes" class="text-input" rows="3" placeholder="补充说明（可选）"></textarea>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="create-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="create-confirm" class="btn btn-primary" type="button">创建任务</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=4"></script>
 </body>
 </html>

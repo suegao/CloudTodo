@@ -19,6 +19,8 @@ const state = {
   lastSync: localStorage.getItem('ct_last_sync') || null,
   storageType: null,
   online: navigator.onLine,
+  // 新任务是否默认加入“我的一天”（可配置）
+  defaultMyDay: localStorage.getItem('ct_default_myday') === '1',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -34,6 +36,13 @@ const els = {
   viewTitle: $('view-title'), viewSubtitle: $('view-subtitle'),
   btnClearCompleted: $('btn-clear-completed'),
   quickAdd: $('quick-add-input'), taskList: $('task-list'),
+  btnQuickDetail: $('btn-quick-detail'),
+  settingDefaultMyday: $('setting-default-myday'),
+  createModal: $('create-modal'), createModalClose: $('create-modal-close'),
+  createTitle: $('create-title'), createList: $('create-list'), createDue: $('create-due'),
+  createReminder: $('create-reminder'), createRepeat: $('create-repeat'),
+  createImportant: $('create-important'), createMyday: $('create-myday'),
+  createNotes: $('create-notes'), createCancel: $('create-cancel'), createConfirm: $('create-confirm'),
   detailPanel: $('detail-panel'), btnCloseDetail: $('btn-close-detail'),
   detailStar: $('detail-star'), detailTitle: $('detail-title'),
   detailComplete: $('detail-complete'), detailMyday: $('detail-myday'),
@@ -85,7 +94,26 @@ function dueClass(d) {
 
 function fmtReminder(r) {
   if (!r) return '';
-  return '⏰ ' + r.slice(5, 16).replace('T', ' ');
+  // 本地时区展示："11月22日 09:30"
+  const d = new Date(r.length <= 10 ? r + 'T00:00:00' : r);
+  if (isNaN(d)) return '⏰ ' + r.replace('T', ' ');
+  return `⏰ ${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** 服务端 UTC 时间转本地日期 "2026-11-20" */
+function fmtLocalDate(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso).slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** 服务端 UTC 时间转本地日期时间 "2026-11-20 04:00" */
+function fmtLocalDateTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso).slice(0, 16).replace('T', ' ');
+  return `${fmtLocalDate(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 function fmtSize(bytes) {
@@ -161,11 +189,13 @@ function setSyncStatus(status) {
     status === 'ok' ? `已同步 ${fmtTime(state.lastSync)}` : '等待同步…';
 }
 
-async function syncNow(showErrors = false) {
+async function syncNow(showErrors = false, forceFull = false) {
   if (!state.online) { setSyncStatus('offline'); return; }
   setSyncStatus('syncing');
   try {
-    const since = state.lastSync ? encodeURIComponent(state.lastSync) : 'epoch';
+    // 页面刷新后内存缓存已清空，首次同步必须全量拉取（forceFull），
+    // 之后再用 lastSync 水位线做增量同步。
+    const since = (!forceFull && state.lastSync) ? encodeURIComponent(state.lastSync) : 'epoch';
     const data = await api('/api/sync/changes?since=' + since);
     applySync(data);
     state.lastSync = data.serverTime;
@@ -386,7 +416,7 @@ function renderDetail() {
     el.querySelector('[data-act="del"]').addEventListener('click', () => deleteAttachment(id));
   });
 
-  els.detailMeta.innerHTML = `创建 ${(t.createdAt || '').slice(0, 10)}<br>更新 ${(t.updatedAt || '').slice(0, 16).replace('T', ' ')}`;
+  els.detailMeta.innerHTML = `创建 ${fmtLocalDate(t.createdAt)}<br>更新 ${fmtLocalDateTime(t.updatedAt)}`;
 }
 
 /* ---------------- 任务操作 ---------------- */
@@ -407,15 +437,35 @@ function taskRequestFrom(t, overrides = {}) {
   }, overrides);
 }
 
-async function createTask(title) {
+/**
+ * 判断新任务是否应默认加入“我的一天”：
+ * 1. 在“我的一天”视图下创建 → 一定加入；
+ * 2. 用户在侧边栏开启了“新任务默认加入我的一天” → 加入。
+ */
+function shouldDefaultMyDay() {
+  return state.view === 'myday' || state.defaultMyDay;
+}
+
+async function createTask(title, openDetail = false) {
   title = (title || '').trim();
   if (!title) return;
   try {
-    await api('/api/tasks', {
+    const myDayDate = shouldDefaultMyDay() ? todayStr() : null;
+    const created = await api('/api/tasks', {
       method: 'POST',
-      body: JSON.stringify({ title, listId: state.view.startsWith('list:') ? state.view.slice(5) : null }),
+      body: JSON.stringify({
+        title,
+        listId: state.view.startsWith('list:') ? state.view.slice(5) : null,
+        myDayDate,
+      }),
     });
     await syncNow();
+    // 快速创建后自动打开详情面板，方便继续设置截止/提醒/步骤等参数
+    if (openDetail && created && created.id) {
+      state.selectedTaskId = created.id;
+      renderAll();
+    }
+    return created;
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -569,6 +619,59 @@ async function deleteList(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+/* ---------------- 详细创建弹窗 ---------------- */
+
+function openCreateModal() {
+  // 清单下拉（默认选中当前清单视图）
+  const lists = [...state.lists.values()].filter((l) => !l.deleted);
+  els.createList.innerHTML = '<option value="">未归类</option>' +
+    lists.map((l) => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
+  if (state.view.startsWith('list:')) {
+    els.createList.value = state.view.slice(5);
+  }
+  els.createTitle.value = '';
+  els.createDue.value = '';
+  els.createReminder.value = '';
+  els.createRepeat.value = 'NONE';
+  els.createImportant.checked = false;
+  els.createMyday.checked = shouldDefaultMyDay();
+  els.createNotes.value = '';
+  els.createModal.classList.remove('hidden');
+  setTimeout(() => els.createTitle.focus(), 50);
+}
+
+function closeCreateModal() {
+  els.createModal.classList.add('hidden');
+}
+
+async function confirmCreate() {
+  const title = els.createTitle.value.trim();
+  if (!title) {
+    toast('请填写任务标题', 'error');
+    els.createTitle.focus();
+    return;
+  }
+  try {
+    await api('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title,
+        listId: els.createList.value || null,
+        dueDate: els.createDue.value || null,
+        reminderAt: els.createReminder.value || null,
+        repeatType: els.createRepeat.value || 'NONE',
+        repeatInterval: 1,
+        important: els.createImportant.checked,
+        myDayDate: els.createMyday.checked ? todayStr() : null,
+        notes: els.createNotes.value || null,
+      }),
+    });
+    closeCreateModal();
+    await syncNow();
+    toast('任务已创建', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 /* ---------------- 认证 ---------------- */
 function setAuthMode(mode) {
   authMode = mode;
@@ -624,7 +727,7 @@ async function initApp() {
     state.storageType = info.storageType;
     els.storageBadge.textContent = '存储: ' + (info.storageType === 'MINIO' ? 'MinIO 对象存储' : '本地磁盘');
   } catch (e) { /* ignore */ }
-  await syncNow(true);
+  await syncNow(true, true); // 首次加载全量同步
 }
 
 function bindEvents() {
@@ -645,9 +748,32 @@ function bindEvents() {
 
   els.quickAdd.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      createTask(els.quickAdd.value);
+      createTask(els.quickAdd.value, true);
       els.quickAdd.value = '';
     }
+  });
+
+  els.btnQuickDetail.addEventListener('click', openCreateModal);
+  els.createModalClose.addEventListener('click', closeCreateModal);
+  els.createCancel.addEventListener('click', closeCreateModal);
+  els.createConfirm.addEventListener('click', confirmCreate);
+  els.createModal.addEventListener('click', (e) => {
+    if (e.target === els.createModal) closeCreateModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.createModal.classList.contains('hidden')) closeCreateModal();
+    if (e.key === 'Enter' && e.ctrlKey && !els.createModal.classList.contains('hidden')) confirmCreate();
+  });
+  els.createTitle.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); confirmCreate(); }
+  });
+
+  // 设置：新任务默认加入我的一天
+  els.settingDefaultMyday.checked = state.defaultMyDay;
+  els.settingDefaultMyday.addEventListener('change', () => {
+    state.defaultMyDay = els.settingDefaultMyday.checked;
+    localStorage.setItem('ct_default_myday', state.defaultMyDay ? '1' : '0');
+    toast(state.defaultMyDay ? '已开启：新任务默认加入我的一天' : '已关闭：新任务不再默认加入我的一天');
   });
 
   els.btnCloseDetail.addEventListener('click', () => { state.selectedTaskId = null; renderAll(); });
