@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=LEGACY
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  h2:
+    console:
+      enabled: false
+
+app:
+  jwt:
+    secret: test-secret-key-for-unit-tests-only-0123456789abcdef
+    expire-hours: 24
+
+storage:
+  type: local
+  local:
+    root-path: ${java.io.tmpdir}/cloudtodo-test-uploads
+
+logging:
+  level:
+    com.cloudtodo: WARN

@@ -1,0 +1,109 @@
+package com.cloudtodo.controller;
+
+import com.cloudtodo.dto.TaskDto;
+import com.cloudtodo.service.TodoTaskService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 任务：微软 To Do 智能视图 + 状态操作 + 重复任务。
+ */
+@RestController
+@RequestMapping("/api/tasks")
+@RequiredArgsConstructor
+public class TaskController {
+
+    private final TodoTaskService taskService;
+
+    /**
+     * 任务查询。
+     *
+     * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成
+     * @param listId    指定清单（优先于 view）
+     * @param q         标题关键字搜索
+     * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
+     */
+    @GetMapping
+    public List<TaskDto> list(@RequestParam(required = false) String view,
+                              @RequestParam(required = false) String listId,
+                              @RequestParam(required = false) String q,
+                              @RequestParam(required = false) Boolean completed) {
+        boolean importantOnly = "important".equalsIgnoreCase(view);
+        boolean myDayOnly = "myday".equalsIgnoreCase(view) || "my-day".equalsIgnoreCase(view);
+        boolean plannedOnly = "planned".equalsIgnoreCase(view);
+        Boolean completedFilter = completed != null
+                ? completed
+                : ("completed".equalsIgnoreCase(view) ? Boolean.TRUE : Boolean.FALSE);
+        return taskService.findForView(listId, importantOnly, myDayOnly, plannedOnly, completedFilter, q);
+    }
+
+    @PostMapping
+    public TaskDto create(@Valid @RequestBody TaskDto.TaskRequest req) {
+        return taskService.create(req);
+    }
+
+    @GetMapping("/{id}")
+    public TaskDto get(@PathVariable String id) {
+        return taskService.get(id);
+    }
+
+    @PutMapping("/{id}")
+    public TaskDto update(@PathVariable String id, @Valid @RequestBody TaskDto.TaskRequest req) {
+        return taskService.update(id, req);
+    }
+
+    @DeleteMapping("/{id}")
+    public void delete(@PathVariable String id) {
+        taskService.delete(id);
+    }
+
+    /** 完成任务（重复任务会自动生成下一次） */
+    @PostMapping("/{id}/complete")
+    public TaskDto complete(@PathVariable String id) {
+        return taskService.complete(id);
+    }
+
+    /** 重新打开任务 */
+    @PostMapping("/{id}/reopen")
+    public TaskDto reopen(@PathVariable String id) {
+        return taskService.reopen(id);
+    }
+
+    /** 加入我的一天（默认今天，可用 date 参数指定） */
+    @PostMapping("/{id}/my-day")
+    public TaskDto addToMyDay(@PathVariable String id, @RequestParam(required = false) String date) {
+        return taskService.addToMyDay(id, date);
+    }
+
+    /** 移出我的一天 */
+    @DeleteMapping("/{id}/my-day")
+    public TaskDto removeFromMyDay(@PathVariable String id) {
+        return taskService.removeFromMyDay(id);
+    }
+
+    /** 手动排序：传入排序后的任务 id 列表 */
+    @PutMapping("/reorder")
+    public Map<String, Object> reorder(@RequestBody List<String> ids) {
+        taskService.reorder(ids);
+        return Map.of("ok", true, "count", ids.size());
+    }
+
+    /** 清空已完成任务（软删除） */
+    @DeleteMapping("/completed")
+    public Map<String, Object> deleteCompleted() {
+        int n = taskService.deleteCompleted();
+        return Map.of("ok", true, "deleted", n);
+    }
+}

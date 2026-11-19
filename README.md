@@ -1,0 +1,136 @@
+# CloudTodo — 微软 To Do 风格的跨平台待办应用
+
+CloudTodo 是一个复刻微软 Microsoft To Do 核心功能的待办应用，包含：
+
+- **Web 端**：Spring Boot 托管的单页应用（原生 JS，零构建依赖）
+- **Android 端**：Kotlin + Jetpack Compose（离线优先，Room 缓存 + 增量同步）
+- **后端**：Spring Boot 3.3 + JPA + H2/MySQL + JWT 账号体系
+- **附件存储**：可切换 **本地磁盘** / **MinIO 对象存储（S3 兼容）**
+- **多端同步**：基于 updatedAt 水位线的增量拉取 + 最后写入优先（LWW）的批量推送
+
+## 功能清单（对齐微软 To Do）
+
+| 功能 | Web | Android | 后端 |
+|---|---|---|---|
+| 注册 / 登录（JWT，BCrypt 加密） | ✅ | ✅ | ✅ |
+| 智能列表：我的一天 / 重要 / 已计划 / 所有 / 已完成 | ✅ | ✅ | ✅ |
+| 自定义清单（增删改） | ✅ | ✅ | ✅ |
+| 任务：标题、备注、截止日期、提醒时间 | ✅ | ✅ | ✅ |
+| 重要（星标） | ✅ | ✅ | ✅ |
+| 加入/移出“我的一天” | ✅ | ✅ | ✅ |
+| 步骤子清单（增删改、完成进度） | ✅ | ✅ | ✅ |
+| 重复任务（每天/每周/每月/每年，完成后自动生成下一次） | ✅ | ✅ | ✅ |
+| 附件上传 / 下载 / 删除 | ✅ | ✅ | ✅ |
+| 关键字搜索 | ✅ | — | ✅ |
+| 清除已完成 | ✅ | ✅ | ✅ |
+| 任务提醒通知（本地闹钟） | — | ✅ | — |
+| 多端增量同步 + 冲突解决 | ✅ | ✅ | ✅ |
+| 本地存储 / MinIO 对象存储切换 | ✅ | ✅ | ✅ |
+
+## 目录结构
+
+```
+CloudTodo/
+├── backend/                        # Spring Boot 后端 + Web 端静态资源
+│   ├── pom.xml
+│   └── src/
+│       ├── main/java/com/cloudtodo/
+│       │   ├── config/             # Security / JWT / 存储装配
+│       │   ├── controller/         # REST 控制器
+│       │   ├── dto/                # 请求/响应 DTO
+│       │   ├── entity/             # JPA 实体
+│       │   ├── exception/          # 全局异常处理
+│       │   ├── repository/         # Spring Data JPA
+│       │   ├── service/            # 业务逻辑
+│       │   ├── storage/            # StorageService 抽象 + 本地/MinIO 实现
+│       │   └── util/
+│       ├── main/resources/
+│       │   ├── application.yml     # 默认配置（H2 + 本地存储）
+│       │   ├── application-mysql.yml
+│       │   └── static/             # Web 端 SPA（index.html / css / js）
+│       └── test/java/com/cloudtodo/  # 48 个单元/集成测试
+├── android/                        # Android 端（Kotlin + Compose）
+│   ├── settings.gradle.kts / build.gradle.kts / gradle.properties
+│   └── app/src/main/java/com/cloudtodo/android/
+│       ├── data/remote/            # Retrofit API + DTO
+│       ├── data/local/             # Room 数据库
+│       ├── data/repository/        # 离线优先仓库 + 同步
+│       ├── data/prefs/             # DataStore 设置
+│       ├── domain/model/           # 视图模型
+│       ├── reminder/               # 任务提醒（AlarmManager + 通知）
+│       ├── sync/                   # WorkManager 同步
+│       └── ui/                     # Compose 界面
+└── docs/API.md                     # API 文档
+```
+
+## 快速开始
+
+### 1. 启动后端（零外部依赖）
+
+```bash
+cd backend
+mvn spring-boot:run
+# 或打包后运行
+mvn package
+java -jar target/cloudtodo-backend-1.0.0.jar
+```
+
+- Web 端入口：<http://localhost:8080>
+- H2 控制台：<http://localhost:8080/h2-console>（JDBC URL 见 application.yml）
+- 数据持久化在 `backend/data/`（H2 文件库 + 本地上传文件）
+
+### 2. 切换 MySQL
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=mysql
+# 环境变量：MYSQL_HOST / MYSQL_PORT / MYSQL_DB / MYSQL_USER / MYSQL_PASSWORD
+```
+
+### 3. 切换 MinIO 对象存储
+
+```bash
+# 启动 MinIO（任意 S3 兼容服务）
+minio server /data/minio --console-address :9001
+
+# 以对象存储模式启动 CloudTodo
+STORAGE_TYPE=minio \
+MINIO_ENDPOINT=http://127.0.0.1:9000 \
+MINIO_ACCESS_KEY=minioadmin \
+MINIO_SECRET_KEY=minioadmin \
+MINIO_BUCKET=cloudtodo \
+java -jar target/cloudtodo-backend-1.0.0.jar
+```
+
+bucket 不存在时会自动创建；附件下载返回 7 天有效的预签名 URL。
+当前生效的存储模式可通过 `GET /api/system/storage-info` 或 Web 端左下角徽标查看。
+
+### 4. 构建 Android 端
+
+```bash
+cd android
+./gradlew assembleDebug        # 产出 app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest    # JVM 单元测试
+```
+
+- 服务器地址默认 `http://10.0.2.2:8080`（模拟器访问本机）；
+  真机请在登录页改为电脑局域网 IP，如 `http://192.168.1.5:8080`。
+- 同步策略：本地修改先写 Room → WorkManager 触发 push（LWW）→ pull 增量变更；每 15 分钟周期同步。
+- 任务提醒：本地 AlarmManager 到点通知，无需服务端推送。
+
+## 测试
+
+```bash
+# 后端：48 个测试（单元 + MockMvc 集成）
+cd backend && mvn test
+
+# Android：JVM 单元测试（日期/重复规则/DTO 映射等）
+cd android && ./gradlew testDebugUnitTest
+```
+
+## 设计说明
+
+- **客户端生成 UUID 主键**：离线创建的数据带上本地 id，联网后按 id upsert，避免 id 冲突。
+- **软删除 + updatedAt 水位线**：删除只打标记，同步时传播到其他设备；增量拉取以服务端返回的 `serverTime` 为水位线。
+- **LWW 冲突处理**：push 时服务端版本更新则拒绝该条并返回 conflicts，客户端随后拉取服务端版本覆盖本地。
+- **重复任务**：仅在服务端完成时生成下一次任务，避免多端重复生成。
+- **安全**：JWT（HS256，默认 30 天）+ BCrypt；接口按用户隔离数据。

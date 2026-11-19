@@ -1,0 +1,237 @@
+package com.cloudtodo.service;
+
+import com.cloudtodo.dto.AttachmentDto;
+import com.cloudtodo.dto.ListDto;
+import com.cloudtodo.dto.StepDto;
+import com.cloudtodo.dto.SyncDtos;
+import com.cloudtodo.dto.TaskDto;
+import com.cloudtodo.entity.Attachment;
+import com.cloudtodo.entity.RepeatType;
+import com.cloudtodo.entity.TaskStep;
+import com.cloudtodo.entity.TodoList;
+import com.cloudtodo.entity.TodoTask;
+import com.cloudtodo.entity.User;
+import com.cloudtodo.repository.AttachmentRepository;
+import com.cloudtodo.repository.TaskStepRepository;
+import com.cloudtodo.repository.TodoListRepository;
+import com.cloudtodo.repository.TodoTaskRepository;
+import com.cloudtodo.util.CurrentUserService;
+import com.cloudtodo.util.DateUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 多端同步服务。
+ *
+ * pull: GET /api/sync/changes?since=<ISO8601>，返回该时刻之后的所有变更（含软删除），
+ *       客户端以 updatedAt 作为水位线；首次同步传 since=epoch 全量拉取。
+ * push: POST /api/sync/push，客户端批量上报本地变更（客户端生成 UUID 主键），
+ *       服务端按 updatedAt 做最后写入优先(LWW)：服务端版本更新时返回 conflicts，
+ *       客户端重新拉取合并。
+ */
+@Service
+@RequiredArgsConstructor
+public class SyncService {
+
+    private final TodoListRepository listRepository;
+    private final TodoTaskRepository taskRepository;
+    private final TaskStepRepository stepRepository;
+    private final AttachmentRepository attachmentRepository;
+    private final AttachmentService attachmentService;
+    private final CurrentUserService currentUserService;
+    private final TaskMapper mapper;
+
+    @Transactional(readOnly = true)
+    public SyncDtos.SyncChangesResponse pull(String sinceParam) {
+        User user = currentUserService.get();
+        Instant since = DateUtil.parseSince(sinceParam);
+
+        List<TodoList> lists = listRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
+        List<TodoTask> tasks = taskRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
+        List<TaskStep> steps = stepRepository.findByTaskUserIdAndUpdatedAtAfter(user.getId(), since);
+        List<Attachment> attachments = attachmentRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
+
+        // 任务内联全量步骤（含已删除），客户端可直接整体替换
+        Map<String, List<TaskStep>> stepsByTask = new HashMap<>();
+        if (!tasks.isEmpty()) {
+            List<String> taskIds = tasks.stream().map(TodoTask::getId).toList();
+            for (TaskStep s : stepRepository.findByTaskIdIn(taskIds)) {
+                stepsByTask.computeIfAbsent(s.getTask().getId(), k -> new ArrayList<>()).add(s);
+            }
+        }
+
+        List<TaskDto> taskDtos = tasks.stream()
+                .map(t -> mapper.toDto(t, stepsByTask.getOrDefault(t.getId(), List.of()), 0))
+                .toList();
+
+        return new SyncDtos.SyncChangesResponse(
+                Instant.now(),
+                lists.stream().map(mapper::toDto).toList(),
+                taskDtos,
+                steps.stream().map(mapper::toDto).toList(),
+                attachments.stream().map(a -> attachmentService.toDto(a, true)).toList());
+    }
+
+    @Transactional
+    public SyncDtos.PushResponse push(SyncDtos.PushRequest req) {
+        User user = currentUserService.get();
+        List<SyncDtos.ConflictItem> conflicts = new ArrayList<>();
+
+        for (SyncDtos.ListUpsert u : req.lists()) {
+            if (u.id() == null || (isBlank(u.name()) && !u.deleted())) {
+                conflicts.add(new SyncDtos.ConflictItem("list", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            Optional<TodoList> existing = listRepository.findById(u.id());
+            if (existing.isPresent()) {
+                TodoList l = existing.get();
+                if (!l.getUser().getId().equals(user.getId())) {
+                    conflicts.add(new SyncDtos.ConflictItem("list", u.id(), "不属于当前用户"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), l.getUpdatedAt())) {
+                    conflicts.add(new SyncDtos.ConflictItem("list", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                if (u.deleted()) {
+                    l.setDeleted(true);
+                } else {
+                    l.setDeleted(false);
+                    l.setName(u.name().trim());
+                }
+                listRepository.save(l);
+            } else {
+                listRepository.save(TodoList.builder()
+                        .id(u.id()).user(user).name(u.name().trim()).deleted(u.deleted()).build());
+            }
+        }
+
+        for (SyncDtos.TaskUpsert u : req.tasks()) {
+            if (u.id() == null || (isBlank(u.title()) && !u.deleted())) {
+                conflicts.add(new SyncDtos.ConflictItem("task", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            Optional<TodoList> listRef = Optional.empty();
+            if (u.listId() != null) {
+                listRef = listRepository.findByIdAndUserId(u.listId(), user.getId());
+                if (listRef.isEmpty()) {
+                    conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "清单不存在或未同步: " + u.listId()));
+                    continue;
+                }
+            }
+            Optional<TodoTask> existing = taskRepository.findById(u.id());
+            if (existing.isPresent()) {
+                TodoTask t = existing.get();
+                if (!t.getUser().getId().equals(user.getId())) {
+                    conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "不属于当前用户"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), t.getUpdatedAt())) {
+                    conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                applyTask(t, u, listRef.orElse(null));
+                taskRepository.save(t);
+            } else {
+                TodoTask t = TodoTask.builder()
+                        .id(u.id())
+                        .user(user)
+                        .deleted(false)
+                        .build();
+                applyTask(t, u, listRef.orElse(null));
+                taskRepository.save(t);
+            }
+        }
+
+        for (SyncDtos.StepUpsert u : req.steps()) {
+            if (u.id() == null || u.taskId() == null || (isBlank(u.title()) && !u.deleted())) {
+                conflicts.add(new SyncDtos.ConflictItem("step", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            Optional<TodoTask> task = taskRepository.findByIdAndUserId(u.taskId(), user.getId());
+            if (task.isEmpty()) {
+                conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "任务不存在或未同步: " + u.taskId()));
+                continue;
+            }
+            Optional<TaskStep> existing = stepRepository.findById(u.id());
+            if (existing.isPresent()) {
+                TaskStep s = existing.get();
+                if (!s.getTask().getId().equals(task.get().getId())) {
+                    conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "步骤属于其他任务"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), s.getUpdatedAt())) {
+                    conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                if (u.deleted()) {
+                    s.setDeleted(true);
+                } else {
+                    s.setDeleted(false);
+                    s.setTitle(u.title().trim());
+                    s.setCompleted(u.completed());
+                }
+                if (u.sortOrder() != null) {
+                    s.setSortOrder(u.sortOrder());
+                }
+                stepRepository.save(s);
+            } else {
+                stepRepository.save(TaskStep.builder()
+                        .id(u.id()).task(task.get()).title(u.title().trim())
+                        .completed(u.completed()).sortOrder(u.sortOrder()).deleted(u.deleted()).build());
+            }
+        }
+
+        return new SyncDtos.PushResponse(Instant.now(), conflicts);
+    }
+
+    private void applyTask(TodoTask t, SyncDtos.TaskUpsert u, TodoList list) {
+        t.setList(list);
+        if (u.deleted()) {
+            t.setDeleted(true);
+        } else {
+            t.setDeleted(false);
+            t.setTitle(u.title().trim());
+            t.setNotes(u.notes());
+            t.setDueDate(u.dueDate());
+            t.setReminderAt(u.reminderAt());
+            t.setImportant(u.important());
+            t.setMyDayDate(u.myDayDate());
+            if (t.isCompleted() != u.completed()) {
+                t.setCompleted(u.completed());
+                t.setCompletedAt(u.completed() ? Instant.now() : null);
+            }
+            t.setRepeatType(parseRepeatLenient(u.repeatType()));
+            t.setRepeatInterval(u.repeatInterval() == null || u.repeatInterval() <= 0 ? 1 : u.repeatInterval());
+            t.setSortOrder(u.sortOrder());
+        }
+    }
+
+    /** LWW 判定：服务端已存在更新版本时，客户端写入失败 */
+    private boolean losesLww(Instant incomingUpdatedAt, Instant storedUpdatedAt) {
+        return incomingUpdatedAt != null && incomingUpdatedAt.isBefore(storedUpdatedAt);
+    }
+
+    private RepeatType parseRepeatLenient(String value) {
+        if (value == null || value.isBlank()) {
+            return RepeatType.NONE;
+        }
+        try {
+            return RepeatType.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return RepeatType.NONE;
+        }
+    }
+
+    private boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+}

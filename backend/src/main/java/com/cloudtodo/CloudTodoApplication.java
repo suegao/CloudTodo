@@ -1,0 +1,18 @@
+package com.cloudtodo;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+/**
+ * CloudTodo 后端服务入口。
+ * 默认 H2 文件库 + 本地存储，零外部依赖启动：
+ *   mvn spring-boot:run
+ * 页面: http://localhost:8080
+ */
+@SpringBootApplication
+public class CloudTodoApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(CloudTodoApplication.class, args);
+    }
+}

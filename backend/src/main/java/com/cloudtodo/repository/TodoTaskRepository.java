@@ -1,0 +1,43 @@
+package com.cloudtodo.repository;
+
+import com.cloudtodo.entity.TodoTask;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
+
+    /**
+     * 微软 To Do 风格的智能视图查询：
+     * 我的一天 / 重要 / 已计划 / 全部 / 已完成 / 指定清单 / 关键字搜索。
+     */
+    @Query("""
+            select t from TodoTask t
+            where t.user.id = :userId and t.deleted = false
+              and (:listId is null or t.list.id = :listId)
+              and (:importantOnly = false or t.important = true)
+              and (:myDayOnly = false or (t.myDayDate = :today or (t.dueDate is not null and t.dueDate <= :today)))
+              and (:plannedOnly = false or t.dueDate is not null)
+              and (:completed is null or t.completed = :completed)
+              and (:keyword is null or lower(t.title) like lower(concat('%', :keyword, '%')))
+            order by t.completed asc, t.important desc,
+                     t.dueDate asc nulls last,
+                     coalesce(t.sortOrder, 1000000.0) asc, t.createdAt asc
+            """)
+    List<TodoTask> findForView(String userId, String listId, boolean importantOnly, boolean myDayOnly,
+                               boolean plannedOnly, Boolean completed, LocalDate today, String keyword);
+
+    Optional<TodoTask> findByIdAndUserId(String id, String userId);
+
+    List<TodoTask> findByUserIdAndUpdatedAtAfter(String userId, Instant since);
+
+    /** 已完成任务视图（“已完成”列表） */
+    List<TodoTask> findByUserIdAndCompletedTrueAndDeletedFalseOrderByCompletedAtDesc(String userId);
+
+    @Query("select t from TodoTask t where t.user.id = :userId and t.completed = true and t.deleted = false")
+    List<TodoTask> findCompletedForUser(String userId);
+}

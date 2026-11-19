@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudTodo - 云端待办</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
+</head>
+<body>
+  <!-- ==================== 登录 / 注册 ==================== -->
+  <div id="auth-view" class="auth-view hidden">
+    <div class="auth-card">
+      <div class="auth-logo">✅</div>
+      <h1 class="auth-title">CloudTodo</h1>
+      <p class="auth-subtitle">跨设备云同步待办 · Web &amp; Android</p>
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active" type="button">登录</button>
+        <button id="tab-register" class="auth-tab" type="button">注册</button>
+      </div>
+      <form id="auth-form" class="auth-form" autocomplete="off">
+        <label class="auth-field" id="field-displayname" style="display:none">
+          <span>昵称</span>
+          <input id="input-displayname" type="text" placeholder="你的昵称" maxlength="64">
+        </label>
+        <label class="auth-field">
+          <span>邮箱</span>
+          <input id="input-email" type="email" placeholder="you@example.com" required>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <input id="input-password" type="password" placeholder="至少 6 位" required minlength="6">
+        </label>
+        <div id="auth-error" class="auth-error"></div>
+        <button id="auth-submit" class="btn btn-primary btn-block" type="submit">登 录</button>
+      </form>
+      <p class="auth-hint">数据通过账号在多端同步 · 支持附件上传（本地/MinIO 存储）</p>
+    </div>
+  </div>
+
+  <!-- ==================== 主界面 ==================== -->
+  <div id="app-view" class="app-view hidden">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-logo">✅</span>
+        <span class="sidebar-appname">CloudTodo</span>
+      </div>
+      <nav class="sidebar-nav" id="smart-nav">
+        <button class="nav-item" data-view="myday"><span class="nav-icon">☀️</span>我的一天</button>
+        <button class="nav-item" data-view="important"><span class="nav-icon">⭐</span>重要</button>
+        <button class="nav-item" data-view="planned"><span class="nav-icon">📅</span>已计划</button>
+        <button class="nav-item" data-view="all"><span class="nav-icon">📋</span>所有任务</button>
+        <button class="nav-item" data-view="completed"><span class="nav-icon">✅</span>已完成</button>
+      </nav>
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">
+          <span>清单</span>
+          <button id="btn-new-list" class="icon-btn" title="新建清单">＋</button>
+        </div>
+        <nav class="sidebar-nav" id="list-nav"></nav>
+      </div>
+      <div class="sidebar-footer">
+        <div class="sync-status" id="sync-status">
+          <span id="sync-dot" class="sync-dot"></span>
+          <span id="sync-text">等待同步…</span>
+          <button id="btn-sync" class="icon-btn" title="立即同步">⟳</button>
+        </div>
+        <div class="storage-badge" id="storage-badge" title="当前附件存储模式">存储: —</div>
+        <div class="user-box">
+          <span id="user-name" class="user-name">—</span>
+          <button id="btn-logout" class="btn btn-text">退出</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 任务列表 -->
+    <main class="main">
+      <header class="main-header">
+        <div>
+          <h1 id="view-title" class="view-title">我的一天</h1>
+          <div id="view-subtitle" class="view-subtitle"></div>
+        </div>
+        <div class="main-header-actions">
+          <button id="btn-clear-completed" class="btn btn-text" title="清除已完成任务">清除已完成</button>
+        </div>
+      </header>
+      <div class="quick-add">
+        <input id="quick-add-input" type="text" placeholder="添加任务，回车创建（如：买牛奶）">
+      </div>
+      <div id="task-list" class="task-list"></div>
+    </main>
+
+    <!-- 任务详情 -->
+    <aside id="detail-panel" class="detail-panel hidden">
+      <div class="detail-header">
+        <button id="btn-close-detail" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="detail-body">
+        <div class="detail-title-row">
+          <button id="detail-star" class="star-btn" title="标记为重要">☆</button>
+          <input id="detail-title" class="detail-title-input" type="text" placeholder="任务标题">
+        </div>
+        <div class="detail-row">
+          <button id="detail-complete" class="btn btn-primary" type="button">标记完成</button>
+          <button id="detail-myday" class="btn btn-outline" type="button">加入我的一天</button>
+        </div>
+        <div class="detail-grid">
+          <label class="detail-field">
+            <span>所属清单</span>
+            <select id="detail-list"></select>
+          </label>
+          <label class="detail-field">
+            <span>截止日期</span>
+            <input id="detail-due" type="date">
+          </label>
+          <label class="detail-field">
+            <span>提醒时间</span>
+            <input id="detail-reminder" type="datetime-local">
+          </label>
+          <label class="detail-field">
+            <span>重复</span>
+            <select id="detail-repeat">
+              <option value="NONE">不重复</option>
+              <option value="DAILY">每天</option>
+              <option value="WEEKLY">每周</option>
+              <option value="MONTHLY">每月</option>
+              <option value="YEARLY">每年</option>
+            </select>
+          </label>
+        </div>
+        <div class="detail-block">
+          <div class="detail-block-title">📝 备注</div>
+          <textarea id="detail-notes" class="detail-notes" rows="4" placeholder="添加备注…"></textarea>
+        </div>
+        <div class="detail-block">
+          <div class="detail-block-title">☑️ 步骤</div>
+          <div id="detail-steps" class="detail-steps"></div>
+          <div class="step-add">
+            <input id="step-input" type="text" placeholder="添加步骤，回车创建">
+          </div>
+        </div>
+        <div class="detail-block">
+          <div class="detail-block-title">📎 附件</div>
+          <div id="detail-attachments" class="detail-attachments"></div>
+          <label class="upload-btn">
+            <input id="file-input" type="file" multiple hidden>
+            <span>⬆ 上传文件</span>
+          </label>
+        </div>
+        <div class="detail-footer">
+          <button id="detail-delete" class="btn btn-danger-outline" type="button">🗑 删除任务</button>
+          <span id="detail-meta" class="detail-meta"></span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>
