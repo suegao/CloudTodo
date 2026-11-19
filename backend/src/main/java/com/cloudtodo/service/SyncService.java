@@ -1,17 +1,20 @@
 package com.cloudtodo.service;
 
 import com.cloudtodo.dto.AttachmentDto;
+import com.cloudtodo.dto.FolderDto;
 import com.cloudtodo.dto.ListDto;
 import com.cloudtodo.dto.StepDto;
 import com.cloudtodo.dto.SyncDtos;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.entity.Attachment;
+import com.cloudtodo.entity.Folder;
 import com.cloudtodo.entity.RepeatType;
 import com.cloudtodo.entity.TaskStep;
 import com.cloudtodo.entity.TodoList;
 import com.cloudtodo.entity.TodoTask;
 import com.cloudtodo.entity.User;
 import com.cloudtodo.repository.AttachmentRepository;
+import com.cloudtodo.repository.FolderRepository;
 import com.cloudtodo.repository.TaskStepRepository;
 import com.cloudtodo.repository.TodoListRepository;
 import com.cloudtodo.repository.TodoTaskRepository;
@@ -42,6 +45,7 @@ import java.util.Optional;
 public class SyncService {
 
     private final TodoListRepository listRepository;
+    private final FolderRepository folderRepository;
     private final TodoTaskRepository taskRepository;
     private final TaskStepRepository stepRepository;
     private final AttachmentRepository attachmentRepository;
@@ -55,6 +59,7 @@ public class SyncService {
         Instant since = DateUtil.parseSince(sinceParam);
 
         List<TodoList> lists = listRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
+        List<Folder> folders = folderRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
         List<TodoTask> tasks = taskRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
         List<TaskStep> steps = stepRepository.findByTaskUserIdAndUpdatedAtAfter(user.getId(), since);
         List<Attachment> attachments = attachmentRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
@@ -75,6 +80,7 @@ public class SyncService {
         return new SyncDtos.SyncChangesResponse(
                 Instant.now(),
                 lists.stream().map(mapper::toDto).toList(),
+                folders.stream().map(mapper::toDto).toList(),
                 taskDtos,
                 steps.stream().map(mapper::toDto).toList(),
                 attachments.stream().map(a -> attachmentService.toDto(a, true)).toList());
@@ -85,9 +91,47 @@ public class SyncService {
         User user = currentUserService.get();
         List<SyncDtos.ConflictItem> conflicts = new ArrayList<>();
 
+        // 1. 分组（清单可能引用分组，先处理）
+        for (SyncDtos.FolderUpsert u : req.folders()) {
+            if (u.id() == null || (isBlank(u.name()) && !u.deleted())) {
+                conflicts.add(new SyncDtos.ConflictItem("folder", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            Optional<Folder> existing = folderRepository.findById(u.id());
+            if (existing.isPresent()) {
+                Folder f = existing.get();
+                if (!f.getUser().getId().equals(user.getId())) {
+                    conflicts.add(new SyncDtos.ConflictItem("folder", u.id(), "不属于当前用户"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), f.getUpdatedAt())) {
+                    conflicts.add(new SyncDtos.ConflictItem("folder", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                if (u.deleted()) {
+                    f.setDeleted(true);
+                } else {
+                    f.setDeleted(false);
+                    f.setName(u.name().trim());
+                }
+                if (u.sortOrder() != null) {
+                    f.setSortOrder(u.sortOrder());
+                }
+                folderRepository.save(f);
+            } else {
+                folderRepository.save(Folder.builder()
+                        .id(u.id()).user(user).name(u.name().trim())
+                        .sortOrder(u.sortOrder()).deleted(u.deleted()).build());
+            }
+        }
+
         for (SyncDtos.ListUpsert u : req.lists()) {
             if (u.id() == null || (isBlank(u.name()) && !u.deleted())) {
                 conflicts.add(new SyncDtos.ConflictItem("list", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            if (u.folderId() != null && folderRepository.findByIdAndUserId(u.folderId(), user.getId()).isEmpty()) {
+                conflicts.add(new SyncDtos.ConflictItem("list", u.id(), "分组不存在或未同步: " + u.folderId()));
                 continue;
             }
             Optional<TodoList> existing = listRepository.findById(u.id());
@@ -106,11 +150,15 @@ public class SyncService {
                 } else {
                     l.setDeleted(false);
                     l.setName(u.name().trim());
+                    l.setFolderId(u.folderId());
+                    l.setColor(u.color());
+                    l.setIcon(u.icon());
                 }
                 listRepository.save(l);
             } else {
                 listRepository.save(TodoList.builder()
-                        .id(u.id()).user(user).name(u.name().trim()).deleted(u.deleted()).build());
+                        .id(u.id()).user(user).name(u.name().trim()).deleted(u.deleted())
+                        .folderId(u.folderId()).color(u.color()).icon(u.icon()).build());
             }
         }
 

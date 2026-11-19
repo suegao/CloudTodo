@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CloudTodo - 云端待办</title>
-  <link rel="stylesheet" href="/css/styles.css?v=2">
+  <link rel="stylesheet" href="/css/styles.css?v=6">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
 </head>
 <body>
@@ -46,25 +46,42 @@
         <span class="sidebar-logo">✅</span>
         <span class="sidebar-appname">CloudTodo</span>
       </div>
+      <div class="sidebar-search">
+        <span class="sidebar-search-icon">🔍</span>
+        <input id="search-input" type="search" placeholder="搜索任务（回车）">
+      </div>
       <nav class="sidebar-nav" id="smart-nav">
         <button class="nav-item" data-view="myday"><span class="nav-icon">☀️</span>我的一天</button>
         <button class="nav-item" data-view="important"><span class="nav-icon">⭐</span>重要</button>
         <button class="nav-item" data-view="planned"><span class="nav-icon">📅</span>已计划</button>
         <button class="nav-item" data-view="all"><span class="nav-icon">📋</span>所有任务</button>
         <button class="nav-item" data-view="completed"><span class="nav-icon">✅</span>已完成</button>
+        <button class="nav-item" data-view="trash"><span class="nav-icon">🗑️</span>回收站</button>
       </nav>
       <div class="sidebar-section">
         <div class="sidebar-section-title">
           <span>清单</span>
-          <button id="btn-new-list" class="icon-btn" title="新建清单">＋</button>
+          <span class="sidebar-section-actions">
+            <button id="btn-new-folder" class="icon-btn" title="新建分组">📁＋</button>
+            <button id="btn-new-list" class="icon-btn" title="新建清单">＋</button>
+          </span>
         </div>
-        <nav class="sidebar-nav" id="list-nav"></nav>
+        <nav class="sidebar-nav" id="folder-nav"></nav>
       </div>
       <div class="sidebar-footer">
-        <label class="setting-line" title="开启后，在任何视图新建的任务都会默认加入“我的一天”">
-          <input type="checkbox" id="setting-default-myday">
-          <span>新任务默认加入我的一天</span>
-        </label>
+        <div class="settings-row">
+          <label class="setting-line" title="开启后，在任何视图新建的任务都会默认加入“我的一天”">
+            <input type="checkbox" id="setting-default-myday">
+            <span>默认加入我的一天</span>
+          </label>
+          <label class="setting-line" title="切换深色主题">
+            <input type="checkbox" id="setting-dark-mode">
+            <span>🌙 深色模式</span>
+          </label>
+          <button id="btn-enable-notify" class="setting-line setting-btn hidden" type="button" title="开启浏览器任务提醒通知">
+            <span>🔔</span><span>开启任务提醒通知</span>
+          </button>
+        </div>
         <div class="sync-status" id="sync-status">
           <span id="sync-dot" class="sync-dot"></span>
           <span id="sync-text">等待同步…</span>
@@ -81,20 +98,37 @@
     <!-- 任务列表 -->
     <main class="main">
       <header class="main-header">
-        <div>
+        <div class="main-header-title">
           <h1 id="view-title" class="view-title">我的一天</h1>
           <div id="view-subtitle" class="view-subtitle"></div>
         </div>
         <div class="main-header-actions">
+          <div class="sort-box" id="sort-box">
+            <button id="btn-sort" class="btn btn-text" type="button" title="排序方式">排序 ▾</button>
+            <div id="sort-menu" class="dropdown-menu hidden">
+              <button data-sort="smart" class="active">🧠 智能排序</button>
+              <button data-sort="due">📅 按截止日期</button>
+              <button data-sort="importance">⭐ 按重要性</button>
+              <button data-sort="alpha">🔤 按名称</button>
+              <button data-sort="created">🕐 按创建时间</button>
+              <button data-sort="manual">✋ 手动排序</button>
+            </div>
+          </div>
+          <div class="filter-chips" id="filter-chips">
+            <button class="filter-chip active" data-completed="">全部</button>
+            <button class="filter-chip" data-completed="false">未完成</button>
+            <button class="filter-chip" data-completed="true">已完成</button>
+          </div>
           <button id="btn-clear-completed" class="btn btn-text" title="清除已完成任务">清除已完成</button>
         </div>
       </header>
       <div class="quick-add">
         <div class="quick-add-box">
           <span class="quick-add-icon">＋</span>
-          <input id="quick-add-input" type="text" placeholder="添加任务，回车创建（如：买牛奶）">
+          <input id="quick-add-input" type="text" placeholder="添加任务，支持：明天下午3点开会 #清单名 ! 每周三">
           <button id="btn-quick-detail" class="btn btn-text quick-detail-btn" type="button" title="带参数详细创建">详细 ⚙</button>
         </div>
+        <div id="parse-preview" class="parse-preview hidden"></div>
       </div>
       <div id="task-list" class="task-list"></div>
     </main>
@@ -164,8 +198,6 @@
     </aside>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
-
   <!-- ==================== 详细创建任务弹窗 ==================== -->
   <div id="create-modal" class="modal-mask hidden">
     <div class="modal" role="dialog" aria-modal="true">
@@ -218,6 +250,59 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=4"></script>
+  <!-- ==================== 清单编辑弹窗（名称/分组/颜色/图标） ==================== -->
+  <div id="list-modal" class="modal-mask hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title" id="list-modal-title">编辑清单</span>
+        <button id="list-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-block">
+          <span class="field-label">清单名称</span>
+          <input id="list-edit-name" class="text-input" type="text" maxlength="128">
+        </label>
+        <label class="field-block">
+          <span class="field-label">所属分组</span>
+          <select id="list-edit-folder" class="text-input"></select>
+        </label>
+        <div class="field-block">
+          <span class="field-label">图标（Emoji）</span>
+          <div class="emoji-picker" id="emoji-picker"></div>
+        </div>
+        <div class="field-block">
+          <span class="field-label">主题色</span>
+          <div class="color-picker" id="color-picker"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="list-edit-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="list-edit-confirm" class="btn btn-primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 分组弹窗 ==================== -->
+  <div id="folder-modal" class="modal-mask hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title" id="folder-modal-title">新建分组</span>
+        <button id="folder-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-block">
+          <span class="field-label">分组名称</span>
+          <input id="folder-name" class="text-input" type="text" maxlength="128" placeholder="如：工作 / 个人">
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="folder-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="folder-confirm" class="btn btn-primary" type="button">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/js/app.js?v=6"></script>
 </body>
 </html>

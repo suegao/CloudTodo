@@ -21,9 +21,18 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/lists` | 我的清单（不含已删除） |
-| POST | `/api/lists` | 新建 `{name}` |
-| PUT | `/api/lists/{id}` | 重命名 `{name}` |
+| POST | `/api/lists` | 新建 `{name, folderId?, color?, icon?}` |
+| PUT | `/api/lists/{id}` | 更新 `{name, folderId?, color?, icon?}`（全量覆盖） |
 | DELETE | `/api/lists/{id}` | 删除（软删除，同步传播） |
+
+## 分组（文件夹）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/folders` | 我的分组 |
+| POST | `/api/folders` | 新建 `{name, sortOrder?}` |
+| PUT | `/api/folders/{id}` | 重命名 `{name, sortOrder?}` |
+| DELETE | `/api/folders/{id}` | 删除分组（组内清单变为未分组，不删除清单） |
 
 ## 任务
 
@@ -36,12 +45,15 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 | DELETE | `/api/tasks/{id}` | 删除（软删除） |
 | POST | `/api/tasks/{id}/complete` | 完成（重复任务自动生成下一次） |
 | POST | `/api/tasks/{id}/reopen` | 重新打开 |
+| POST | `/api/tasks/{id}/restore` | 从回收站恢复（连同步骤） |
+| DELETE | `/api/tasks/{id}/permanent` | 彻底删除（不可恢复，含附件文件） |
 | POST | `/api/tasks/{id}/my-day?date=` | 加入我的一天（默认今天） |
 | DELETE | `/api/tasks/{id}/my-day` | 移出我的一天 |
 | PUT | `/api/tasks/reorder` | 手动排序 `[id, ...]` |
 | DELETE | `/api/tasks/completed` | 清除已完成 |
+| GET | `/api/tasks/suggestions` | 我的一天“建议”（重要或截止已到且未加入） |
 
-`view` 取值：`myday`（我的一天）/ `important`（重要）/ `planned`（已计划）/ `all`（所有）/ `completed`（已完成）。
+`view` 取值：`myday`（我的一天）/ `important`（重要）/ `planned`（已计划）/ `all`（所有）/ `completed`（已完成）/ `trash`（回收站）。
 
 任务字段：
 
@@ -64,6 +76,25 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 ```
 
 响应为 `TaskDto`，内联 `steps` 与 `attachmentCount`，并包含 `createdAt/updatedAt/deleted`。
+
+### 快速添加智能语法
+
+```
+POST /api/tasks/parse-smart   { "text": "明天下午3点开会 #工作 ! 每周三" }
+```
+
+解析并返回 `{title, dueDate, reminderAt, important, repeatType, repeatInterval, listName, myDay}`，不创建任务。支持的语法：
+
+| 语法 | 说明 |
+|---|---|
+| 今天 / 明天 / 后天 / 大后天 / N天后 | 截止日期 |
+| 周五 / 星期天 / 下周三 | 截止日期（即将到来的星期几；每周三同时设置重复） |
+| 11月25日 / 11/25 | 截止日期（已过则顺延明年） |
+| 9:30 / 9点 / 下午3点 | 提醒时间（今天已过则顺延明天） |
+| 每天 / 每周 / 每月 / 每年 | 重复规则 |
+| `!` 或 `！` | 重要 |
+| 我的一天 | 加入我的一天 |
+| `#清单名` | 按名称匹配清单 |
 
 ## 步骤
 
@@ -96,7 +127,7 @@ GET /api/sync/changes?since=2026-11-19T10:00:00Z
 ```
 
 - `since` 为空/`epoch` 时全量拉取。
-- 返回 `{serverTime, lists[], tasks[], steps[], attachments[]}`，含软删除实体。
+- 返回 `{serverTime, lists[], folders[], tasks[], steps[], attachments[]}`，含软删除实体。
 - 客户端保存 `serverTime` 作为下次拉取的水位线。
 
 ### 推送本地变更
@@ -104,7 +135,8 @@ GET /api/sync/changes?since=2026-11-19T10:00:00Z
 ```
 POST /api/sync/push
 {
-  "lists":  [{ "id", "name", "deleted", "updatedAt" }],
+  "folders": [{ "id", "name", "sortOrder", "deleted", "updatedAt" }],
+  "lists":  [{ "id", "name", "deleted", "updatedAt", "folderId", "color", "icon" }],
   "tasks":  [{ "id", "listId", "title", "notes", "dueDate", "reminderAt", "important",
                "myDayDate", "completed", "repeatType", "repeatInterval", "sortOrder",
                "deleted", "updatedAt" }],
@@ -112,7 +144,7 @@ POST /api/sync/push
 }
 ```
 
-- 采用**客户端生成 UUID 主键**，服务端按 id upsert。
+- 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists 处理）。
 - **LWW**：`updatedAt` 不早于服务端版本才接受；否则该条进入 `conflicts`，客户端重新拉取服务端版本。
 - 返回 `{serverTime, conflicts: [{type, id, reason}]}`。
 

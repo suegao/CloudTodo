@@ -33,6 +33,19 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
 
     Optional<TodoTask> findByIdAndUserId(String id, String userId);
 
+    /** 回收站：已删除任务 */
+    List<TodoTask> findByUserIdAndDeletedTrueOrderByUpdatedAtDesc(String userId);
+
+    /** 我的一天“建议”：未完成、今天未加入我的一天、且(重要 或 截止日期已到) */
+    @Query("""
+            select t from TodoTask t
+            where t.user.id = :userId and t.deleted = false and t.completed = false
+              and (t.myDayDate is null or t.myDayDate <> :today)
+              and (t.important = true or (t.dueDate is not null and t.dueDate <= :today))
+            order by t.dueDate asc nulls last, t.important desc, t.createdAt asc
+            """)
+    List<TodoTask> findSuggestions(String userId, LocalDate today);
+
     List<TodoTask> findByUserIdAndUpdatedAtAfter(String userId, Instant since);
 
     /** 已完成任务视图（“已完成”列表） */

@@ -11,6 +11,8 @@ public interface TaskStepRepository extends JpaRepository<TaskStep, String> {
 
     List<TaskStep> findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(String taskId);
 
+    List<TaskStep> findByTaskId(String taskId);
+
     List<TaskStep> findByTaskIdInAndDeletedFalse(List<String> taskIds);
 
     List<TaskStep> findByTaskIdIn(List<String> taskIds);

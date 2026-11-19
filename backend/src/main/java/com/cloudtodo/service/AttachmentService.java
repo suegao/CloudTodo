@@ -103,6 +103,20 @@ public class AttachmentService {
         return storageService;
     }
 
+    /** 彻底删除任务的全部附件（记录 + 物理文件） */
+    @Transactional
+    public void hardDeleteForTask(String taskId) {
+        List<Attachment> list = attachmentRepository.findByTaskId(taskId);
+        for (Attachment a : list) {
+            try {
+                storageService.delete(a.getStorageKey());
+            } catch (Exception e) {
+                // 物理文件删除失败不阻塞记录删除
+            }
+        }
+        attachmentRepository.deleteAll(list);
+    }
+
     /** MinIO 模式下生成预签名下载地址 */
     public String downloadUrlFor(Attachment a) {
         if (a.getStorageType() == StorageType.MINIO) {

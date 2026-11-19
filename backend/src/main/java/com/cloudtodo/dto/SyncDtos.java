@@ -18,6 +18,7 @@ public final class SyncDtos {
     /** 拉取变更响应 */
     public record SyncChangesResponse(Instant serverTime,
                                       List<ListDto> lists,
+                                      List<FolderDto> folders,
                                       List<TaskDto> tasks,
                                       List<StepDto> steps,
                                       List<AttachmentDto> attachments) {
@@ -25,17 +26,23 @@ public final class SyncDtos {
 
     /** 批量上报请求 */
     public record PushRequest(List<ListUpsert> lists,
+                              List<FolderUpsert> folders,
                               List<TaskUpsert> tasks,
                               List<StepUpsert> steps) {
 
         public PushRequest {
             if (lists == null) lists = List.of();
+            if (folders == null) folders = List.of();
             if (tasks == null) tasks = List.of();
             if (steps == null) steps = List.of();
         }
     }
 
-    public record ListUpsert(String id, String name, boolean deleted, Instant updatedAt) {
+    public record ListUpsert(String id, String name, boolean deleted, Instant updatedAt,
+                             String folderId, String color, String icon) {
+    }
+
+    public record FolderUpsert(String id, String name, Double sortOrder, boolean deleted, Instant updatedAt) {
     }
 
     public record TaskUpsert(String id, String listId, String title, String notes,

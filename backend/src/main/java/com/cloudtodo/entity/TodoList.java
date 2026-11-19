@@ -41,6 +41,18 @@ public class TodoList {
     @Column(nullable = false)
     private String name;
 
+    /** 所属分组（文件夹）id，为空表示未分组 */
+    @Column(length = 36)
+    private String folderId;
+
+    /** 清单主题色（十六进制，如 #2564cf），为空用默认色 */
+    @Column(length = 16)
+    private String color;
+
+    /** 清单 Emoji 图标，为空用默认图标 */
+    @Column(length = 8)
+    private String icon;
+
     /** 软删除标记，删除后通过同步传播到其他设备 */
     @Column(nullable = false)
     private boolean deleted;

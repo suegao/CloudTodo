@@ -13,6 +13,8 @@ public interface AttachmentRepository extends JpaRepository<Attachment, String> 
 
     List<Attachment> findByTaskIdInAndDeletedFalse(List<String> taskIds);
 
+    List<Attachment> findByTaskId(String taskId);
+
     Optional<Attachment> findByIdAndTaskUserId(String id, String userId);
 
     List<Attachment> findByUserIdAndUpdatedAtAfter(String userId, Instant since);

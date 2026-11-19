@@ -3,6 +3,7 @@ package com.cloudtodo.android.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -39,19 +40,38 @@ private val LightColors = lightColorScheme(
     onTertiary = Color.White,
 )
 
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF4D8DEA),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF22384F),
+    onPrimaryContainer = Color(0xFFB3D1F7),
+    secondary = Star,
+    onSecondary = Color.White,
+    error = Color(0xFFF1666B),
+    onError = Color.White,
+    background = Color(0xFF14181F),
+    onBackground = Color(0xFFE8EBF0),
+    surface = Color(0xFF1C222D),
+    onSurface = Color(0xFFE8EBF0),
+    surfaceVariant = Color(0xFF232B38),
+    onSurfaceVariant = Color(0xFFA6B0BF),
+    outline = Color(0xFF2C3542),
+    tertiary = Color(0xFF3FB950),
+    onTertiary = Color.White,
+)
+
 @Composable
 fun CloudTodoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    // 当前仅提供浅色主题（与 Web 端一致），暗色主题使用同样配色
-    val colorScheme = LightColors
+    val colorScheme = if (darkTheme) DarkColors else LightColors
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
             window.statusBarColor = colorScheme.primary.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
         }
     }
     MaterialTheme(colorScheme = colorScheme, content = content)

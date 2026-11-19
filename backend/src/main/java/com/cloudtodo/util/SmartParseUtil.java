@@ -1,0 +1,246 @@
+package com.cloudtodo.util;
+
+import com.cloudtodo.entity.RepeatType;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 快速添加智能语法解析（对齐微软 To Do / 滴答清单的快速添加体验）。
+ *
+ * 支持的语法（可组合，大小写不敏感）：
+ *   今天/明天/后天/大后天/N天后      → 截止日期
+ *   周五/星期天/下周三               → 截止日期（即将到来的星期几）
+ *   11月25日 / 11/25 / 11-25        → 截止日期
+ *   9:30 / 9点 / 9点30 / 下午3点    → 提醒时间（默认今天或截止日期当天）
+ *   每天/每周/每月/每年              → 重复规则
+ *   ! 或 ！                          → 重要
+ *   我的一天                         → 加入我的一天
+ *   #清单名                          → 移动到指定清单（按名称匹配）
+ *
+ * 例："明天下午3点开会 #工作 !" → 截止明天、提醒15:00、清单"工作"、重要
+ */
+public final class SmartParseUtil {
+
+    private SmartParseUtil() {
+    }
+
+    public record ParsedTask(
+            String title,
+            String dueDate,
+            String reminderAt,
+            boolean important,
+            String repeatType,
+            Integer repeatInterval,
+            String listName,
+            boolean myDay
+    ) {
+    }
+
+    private static final Pattern P_TODAY = Pattern.compile("今天|今日");
+    private static final Pattern P_TOMORROW = Pattern.compile("明天|明日");
+    private static final Pattern P_DAY_AFTER = Pattern.compile("后天");
+    private static final Pattern P_DAY3 = Pattern.compile("大后天");
+    private static final Pattern P_NDAYS = Pattern.compile("(\\d+)\\s*天[后之過过]");
+    private static final Pattern P_NEXT_WEEK = Pattern.compile("下+个?周([一二三四五六日天7])");
+    private static final Pattern P_WEEKDAY = Pattern.compile("(?<![下本这每])个?周([一二三四五六日天7])|星期([一二三四五六日天7])");
+    // 组合语法：每周三 / 每月5号 → 重复 + 截止
+    private static final Pattern P_WEEKLY_WEEKDAY = Pattern.compile("每(?:个)?周([一二三四五六日天7])");
+    private static final Pattern P_MONTHLY_DAY = Pattern.compile("每(?:个)?月(\\d{1,2})\\s*[号日]");
+    private static final Pattern P_MD = Pattern.compile("(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日号]");
+    private static final Pattern P_SLASH = Pattern.compile("(?<![\\d/])(\\d{1,2})[/\\-](\\d{1,2})(?![\\d/\\-])");
+    private static final Pattern P_TIME = Pattern.compile("(\\d{1,2})\\s*[::：]\\s*(\\d{1,2})|(上午|早上|中午|下午|晚上|傍晚)?\\s*(\\d{1,2})\\s*[点點时時](\\d{1,2})?\\s*分?");
+    private static final Pattern P_DAILY = Pattern.compile("每天|每日");
+    private static final Pattern P_WEEKLY = Pattern.compile("每周|每星期");
+    private static final Pattern P_MONTHLY = Pattern.compile("每月|每个月");
+    private static final Pattern P_YEARLY = Pattern.compile("每年");
+    private static final Pattern P_IMPORTANT = Pattern.compile("[!！]");
+    private static final Pattern P_MYDAY = Pattern.compile("我的一天");
+    private static final Pattern P_LIST = Pattern.compile("#([^#\\s]+)");
+
+    public static ParsedTask parse(String input) {
+        return parse(input, LocalDate.now());
+    }
+
+    public static ParsedTask parse(String input, LocalDate today) {
+        if (input == null || input.isBlank()) {
+            return new ParsedTask("", null, null, false, "NONE", 1, null, false);
+        }
+        String text = input.trim();
+        LocalDate due = null;
+        boolean important = false;
+        boolean myDay = false;
+        String listName = null;
+        RepeatType repeat = RepeatType.NONE;
+
+        // ---- 重复 ----
+        Matcher m;
+        // 组合语法优先：每周三 / 每月5号
+        if ((m = find(P_WEEKLY_WEEKDAY, text)) != null) {
+            repeat = RepeatType.WEEKLY;
+            int target = weekdayIndex(m.group(1));
+            LocalDate candidate = today.with(java.time.DayOfWeek.of(target));
+            if (!candidate.isAfter(today)) candidate = candidate.plusWeeks(1);
+            due = candidate;
+            text = remove(text, m);
+        } else if ((m = find(P_MONTHLY_DAY, text)) != null) {
+            repeat = RepeatType.MONTHLY;
+            due = nextDayOfMonth(today, Integer.parseInt(m.group(1)));
+            text = remove(text, m);
+        }
+        else if ((m = find(P_DAILY, text)) != null) { repeat = RepeatType.DAILY; text = remove(text, m); }
+        else if ((m = find(P_WEEKLY, text)) != null) { repeat = RepeatType.WEEKLY; text = remove(text, m); }
+        else if ((m = find(P_MONTHLY, text)) != null) { repeat = RepeatType.MONTHLY; text = remove(text, m); }
+        else if ((m = find(P_YEARLY, text)) != null) { repeat = RepeatType.YEARLY; text = remove(text, m); }
+
+        // ---- 旗标 / 我的一天 ----
+        if ((m = find(P_IMPORTANT, text)) != null) { important = true; text = remove(text, m); }
+        if ((m = find(P_MYDAY, text)) != null) { myDay = true; text = remove(text, m); }
+
+        // ---- 清单 #名称 ----
+        if ((m = find(P_LIST, text)) != null) {
+            listName = m.group(1).trim();
+            text = remove(text, m);
+        }
+
+        // ---- 截止日期 ----
+        if ((m = find(P_TODAY, text)) != null) { due = today; text = remove(text, m); }
+        else if ((m = find(P_TOMORROW, text)) != null) { due = today.plusDays(1); text = remove(text, m); }
+        else if ((m = find(P_DAY_AFTER, text)) != null) { due = today.plusDays(2); text = remove(text, m); }
+        else if ((m = find(P_DAY3, text)) != null) { due = today.plusDays(3); text = remove(text, m); }
+        else if ((m = find(P_NDAYS, text)) != null) {
+            int n = Integer.parseInt(m.group(1));
+            due = today.plusDays(Math.max(1, Math.min(n, 3650)));
+            text = remove(text, m);
+        }
+        else if ((m = find(P_NEXT_WEEK, text)) != null) {
+            int target = weekdayIndex(m.group(1));
+            due = today.plusWeeks(1).with(java.time.DayOfWeek.of(target));
+            text = remove(text, m);
+        }
+        else if ((m = find(P_WEEKDAY, text)) != null) {
+            int target = weekdayIndex(m.group(1) != null ? m.group(1) : m.group(2));
+            LocalDate candidate = today.with(java.time.DayOfWeek.of(target));
+            if (!candidate.isAfter(today)) candidate = candidate.plusWeeks(1);
+            due = candidate;
+            text = remove(text, m);
+        }
+        else if ((m = find(P_MD, text)) != null) {
+            due = resolveMonthDay(today, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+            text = remove(text, m);
+        }
+        else if ((m = find(P_SLASH, text)) != null) {
+            due = resolveMonthDay(today, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+            text = remove(text, m);
+        }
+
+        // ---- 提醒时间 ----
+        String reminderAt = null;
+        if ((m = find(P_TIME, text)) != null) {
+            int hour;
+            int minute;
+            if (m.group(1) != null) {
+                hour = Integer.parseInt(m.group(1));
+                minute = Integer.parseInt(m.group(2));
+            } else {
+                hour = Integer.parseInt(m.group(4));
+                minute = m.group(5) != null ? Integer.parseInt(m.group(5)) : 0;
+                String meridian = m.group(3);
+                if (meridian != null && (meridian.contains("下午") || meridian.contains("晚上") || meridian.contains("傍晚"))) {
+                    if (hour < 12) hour += 12;
+                } else if (meridian != null && (meridian.contains("上午") || meridian.contains("早上")) && hour == 12) {
+                    hour = 0;
+                }
+                if (hour > 23) hour = 23;
+                if (minute > 59) minute = 59;
+            }
+            LocalDate base = due != null ? due : today;
+            // 今天的时间已过则顺延到明天（提醒不应指向过去）
+            if (due == null && java.time.LocalDateTime.of(base, java.time.LocalTime.of(hour, minute))
+                    .isBefore(java.time.LocalDateTime.now())) {
+                base = base.plusDays(1);
+            }
+            reminderAt = base.atTime(hour, minute).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+            text = remove(text, m);
+        }
+
+        // ---- 标题清理 ----
+        String title = text.replaceAll("\\s+", " ").trim();
+        title = title.replaceAll("^[,，。.、;；:：\\-\\s]+", "").replaceAll("[,，。.、;；:：\\-\\s]+$", "");
+
+        return new ParsedTask(
+                title,
+                due == null ? null : due.format(DateTimeFormatter.ISO_LOCAL_DATE),
+                reminderAt,
+                important,
+                repeat.name(),
+                repeat == RepeatType.NONE ? 1 : 1,
+                listName,
+                myDay);
+    }
+
+    private static Matcher find(Pattern p, String text) {
+        Matcher m = p.matcher(text);
+        return m.find() ? m : null;
+    }
+
+    private static String remove(String text, Matcher m) {
+        return text.substring(0, m.start()) + " " + text.substring(m.end());
+    }
+
+    private static int weekdayIndex(String s) {
+        return switch (s) {
+            case "一", "1" -> 1;
+            case "二", "2" -> 2;
+            case "三", "3" -> 3;
+            case "四", "4" -> 4;
+            case "五", "5" -> 5;
+            case "六", "6" -> 6;
+            default -> 7; // 日/天/7
+        };
+    }
+
+    private static LocalDate resolveMonthDay(LocalDate today, int month, int day) {
+        int y = today.getYear();
+        LocalDate candidate;
+        try {
+            candidate = LocalDate.of(y, month, day);
+        } catch (Exception e) {
+            return today;
+        }
+        if (candidate.isBefore(today)) {
+            candidate = LocalDate.of(y + 1, month, day);
+        }
+        return candidate;
+    }
+
+    /** 下一个指定的“月内日”（本月已过则下月） */
+    private static LocalDate nextDayOfMonth(LocalDate today, int dayOfMonth) {
+        int dom = Math.max(1, Math.min(dayOfMonth, 28));
+        LocalDate candidate;
+        try {
+            candidate = today.withDayOfMonth(dom);
+        } catch (Exception e) {
+            candidate = today;
+        }
+        if (candidate.isBefore(today)) {
+            candidate = today.plusMonths(1).withDayOfMonth(dom);
+        }
+        return candidate;
+    }
+
+    /** 供测试/展示：简要描述解析结果 */
+    public static String describe(ParsedTask p) {
+        StringBuilder sb = new StringBuilder();
+        if (p.dueDate() != null) sb.append("截止 ").append(p.dueDate()).append(" ");
+        if (p.reminderAt() != null) sb.append("提醒 ").append(p.reminderAt()).append(" ");
+        if (p.important()) sb.append("重要 ");
+        if (p.myDay()) sb.append("我的一天 ");
+        if (!"NONE".equals(p.repeatType())) sb.append("重复 ").append(p.repeatType()).append(" ");
+        if (p.listName() != null) sb.append("清单 ").append(p.listName()).append(" ");
+        return sb.toString().trim();
+    }
+}

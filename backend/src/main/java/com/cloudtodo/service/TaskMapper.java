@@ -50,7 +50,13 @@ public class TaskMapper {
     }
 
     public ListDto toDto(TodoList l) {
-        return new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted());
+        return new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted(),
+                l.getFolderId(), l.getColor(), l.getIcon());
+    }
+
+    public com.cloudtodo.dto.FolderDto toDto(com.cloudtodo.entity.Folder f) {
+        return new com.cloudtodo.dto.FolderDto(f.getId(), f.getName(), f.getSortOrder(),
+                f.isDeleted(), f.getCreatedAt(), f.getUpdatedAt());
     }
 
     /** 计算重复任务的下一个截止日期 */

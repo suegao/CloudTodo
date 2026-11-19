@@ -1,7 +1,9 @@
 /* ============================================================
- * CloudTodo Web 端（原生 JS SPA）
- * 功能：账号登录/注册、我的一天/重要/已计划/所有/已完成视图、
- *       任务 CRUD、步骤子清单、附件上传下载、多端增量同步。
+ * CloudTodo Web 端（原生 JS SPA）v6
+ * 功能：账号、智能列表(我的一天/重要/已计划/所有/已完成/回收站)、
+ *       自定义清单与分组、颜色/图标、排序、搜索过滤、深色模式、
+ *       智能语法快速添加、我的一天建议、浏览器提醒通知、拖拽排序、
+ *       任务 CRUD、步骤、附件、多端增量同步。
  * ============================================================ */
 'use strict';
 
@@ -10,17 +12,21 @@ const state = {
   token: localStorage.getItem('ct_token') || null,
   user: null,
   lists: new Map(),       // id -> list
+  folders: new Map(),     // id -> folder
   tasks: new Map(),       // id -> task
   steps: new Map(),       // id -> step
   attachments: new Map(), // id -> attachment
-  view: 'myday',          // myday | important | planned | all | completed | list:<id> | search:<kw>
+  view: 'myday',          // myday | important | planned | all | completed | trash | list:<id> | search:<kw>
   searchKeyword: '',
+  searchCompleted: '',    // '' | 'false' | 'true'
   selectedTaskId: null,
   lastSync: localStorage.getItem('ct_last_sync') || null,
   storageType: null,
   online: navigator.onLine,
-  // 新任务是否默认加入“我的一天”（可配置）
   defaultMyDay: localStorage.getItem('ct_default_myday') === '1',
+  darkMode: localStorage.getItem('ct_dark') === '1',
+  sort: localStorage.getItem('ct_sort') || 'smart',
+  notifiedReminders: new Set(),  // 已发过浏览器通知的 taskId@reminderAt
 };
 
 const $ = (id) => document.getElementById(id);
@@ -30,19 +36,19 @@ const els = {
   fieldDisplayname: $('field-displayname'), inputDisplayname: $('input-displayname'),
   inputEmail: $('input-email'), inputPassword: $('input-password'),
   authError: $('auth-error'), authForm: $('auth-form'), authSubmit: $('auth-submit'),
-  smartNav: $('smart-nav'), listNav: $('list-nav'), btnNewList: $('btn-new-list'),
+  searchInput: $('search-input'),
+  smartNav: $('smart-nav'), folderNav: $('folder-nav'),
+  btnNewList: $('btn-new-list'), btnNewFolder: $('btn-new-folder'),
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
   storageBadge: $('storage-badge'), userName: $('user-name'), btnLogout: $('btn-logout'),
+  settingDefaultMyday: $('setting-default-myday'), settingDarkMode: $('setting-dark-mode'),
+  btnEnableNotify: $('btn-enable-notify'),
   viewTitle: $('view-title'), viewSubtitle: $('view-subtitle'),
   btnClearCompleted: $('btn-clear-completed'),
-  quickAdd: $('quick-add-input'), taskList: $('task-list'),
-  btnQuickDetail: $('btn-quick-detail'),
-  settingDefaultMyday: $('setting-default-myday'),
-  createModal: $('create-modal'), createModalClose: $('create-modal-close'),
-  createTitle: $('create-title'), createList: $('create-list'), createDue: $('create-due'),
-  createReminder: $('create-reminder'), createRepeat: $('create-repeat'),
-  createImportant: $('create-important'), createMyday: $('create-myday'),
-  createNotes: $('create-notes'), createCancel: $('create-cancel'), createConfirm: $('create-confirm'),
+  btnSort: $('btn-sort'), sortMenu: $('sort-menu'),
+  filterChips: $('filter-chips'),
+  quickAdd: $('quick-add-input'), btnQuickDetail: $('btn-quick-detail'),
+  parsePreview: $('parse-preview'), taskList: $('task-list'),
   detailPanel: $('detail-panel'), btnCloseDetail: $('btn-close-detail'),
   detailStar: $('detail-star'), detailTitle: $('detail-title'),
   detailComplete: $('detail-complete'), detailMyday: $('detail-myday'),
@@ -51,10 +57,30 @@ const els = {
   detailNotes: $('detail-notes'), detailSteps: $('detail-steps'), stepInput: $('step-input'),
   detailAttachments: $('detail-attachments'), fileInput: $('file-input'),
   detailDelete: $('detail-delete'), detailMeta: $('detail-meta'),
+  createModal: $('create-modal'), createModalClose: $('create-modal-close'),
+  createTitle: $('create-title'), createList: $('create-list'), createDue: $('create-due'),
+  createReminder: $('create-reminder'), createRepeat: $('create-repeat'),
+  createImportant: $('create-important'), createMyday: $('create-myday'),
+  createNotes: $('create-notes'), createCancel: $('create-cancel'), createConfirm: $('create-confirm'),
+  listModal: $('list-modal'), listModalTitle: $('list-modal-title'), listModalClose: $('list-modal-close'),
+  listEditName: $('list-edit-name'), listEditFolder: $('list-edit-folder'),
+  emojiPicker: $('emoji-picker'), colorPicker: $('color-picker'),
+  listEditCancel: $('list-edit-cancel'), listEditConfirm: $('list-edit-confirm'),
+  folderModal: $('folder-modal'), folderModalTitle: $('folder-modal-title'), folderModalClose: $('folder-modal-close'),
+  folderName: $('folder-name'), folderCancel: $('folder-cancel'), folderConfirm: $('folder-confirm'),
   toast: $('toast'),
 };
 
 let authMode = 'login';
+let listEditId = null;        // 正在编辑的清单 id（null = 新建）
+let folderEditId = null;      // 正在编辑的分组 id（null = 新建）
+let listEditIcon = '';
+let listEditColor = '';
+let dragTaskId = null;        // 拖拽中的任务 id
+
+const SORT_LABELS = { smart: '智能', due: '截止日期', importance: '重要性', alpha: '名称', created: '创建时间', manual: '手动' };
+const EMOJIS = ['📋', '💼', '🏠', '🛒', '📚', '💪', '🎯', '✈️', '🎂', '💰', '🔧', '🎵', '❤️', '🌟', '📌', '🕐'];
+const COLORS = ['#2564cf', '#107c10', '#d13438', '#ffb900', '#8764b8', '#00b7c3', '#e86a92', '#7a7574', '#ca5010', '#038387'];
 
 /* ---------------- 工具 ---------------- */
 function escapeHtml(s) {
@@ -94,13 +120,11 @@ function dueClass(d) {
 
 function fmtReminder(r) {
   if (!r) return '';
-  // 本地时区展示："11月22日 09:30"
   const d = new Date(r.length <= 10 ? r + 'T00:00:00' : r);
   if (isNaN(d)) return '⏰ ' + r.replace('T', ' ');
   return `⏰ ${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** 服务端 UTC 时间转本地日期 "2026-11-20" */
 function fmtLocalDate(iso) {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -108,7 +132,6 @@ function fmtLocalDate(iso) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** 服务端 UTC 时间转本地日期时间 "2026-11-20 04:00" */
 function fmtLocalDateTime(iso) {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -163,9 +186,9 @@ function upsert(map, item) {
 
 function applySync(data) {
   (data.lists || []).forEach((l) => upsert(state.lists, l));
+  (data.folders || []).forEach((f) => upsert(state.folders, f));
   (data.tasks || []).forEach((t) => {
     upsert(state.tasks, t);
-    // 任务内联全量步骤（含已删除）
     (t.steps || []).forEach((s) => {
       if (s.deleted) state.steps.delete(s.id);
       else upsert(state.steps, s);
@@ -193,8 +216,7 @@ async function syncNow(showErrors = false, forceFull = false) {
   if (!state.online) { setSyncStatus('offline'); return; }
   setSyncStatus('syncing');
   try {
-    // 页面刷新后内存缓存已清空，首次同步必须全量拉取（forceFull），
-    // 之后再用 lastSync 水位线做增量同步。
+    // 页面刷新后内存缓存已清空，首次同步必须全量拉取
     const since = (!forceFull && state.lastSync) ? encodeURIComponent(state.lastSync) : 'epoch';
     const data = await api('/api/sync/changes?since=' + since);
     applySync(data);
@@ -208,32 +230,63 @@ async function syncNow(showErrors = false, forceFull = false) {
   }
 }
 
-/* ---------------- 查询（本地缓存过滤） ---------------- */
+/* ---------------- 本地查询 ---------------- */
 function liveTasks() {
   return [...state.tasks.values()].filter((t) => !t.deleted);
 }
 
 function tasksOfView() {
   const today = todayStr();
-  const tasks = liveTasks();
+  let tasks;
   const view = state.view;
-  if (view === 'myday') {
-    return tasks.filter((t) => !t.completed &&
+  if (view === 'trash') {
+    tasks = [...state.tasks.values()].filter((t) => t.deleted);
+  } else if (view === 'myday') {
+    tasks = liveTasks().filter((t) => !t.completed &&
       ((t.myDayDate && t.myDayDate <= today) || (t.dueDate && t.dueDate <= today)));
-  }
-  if (view === 'important') return tasks.filter((t) => !t.completed && t.important);
-  if (view === 'planned') return tasks.filter((t) => !t.completed && t.dueDate);
-  if (view === 'all') return tasks.filter((t) => !t.completed);
-  if (view === 'completed') return tasks.filter((t) => t.completed);
-  if (view.startsWith('list:')) {
+  } else if (view === 'important') {
+    tasks = liveTasks().filter((t) => !t.completed && t.important);
+  } else if (view === 'planned') {
+    tasks = liveTasks().filter((t) => !t.completed && t.dueDate);
+  } else if (view === 'all') {
+    tasks = liveTasks().filter((t) => !t.completed);
+  } else if (view === 'completed') {
+    tasks = liveTasks().filter((t) => t.completed);
+  } else if (view.startsWith('list:')) {
     const id = view.slice(5);
-    return tasks.filter((t) => t.listId === id && !t.completed);
-  }
-  if (view.startsWith('search:')) {
+    tasks = liveTasks().filter((t) => t.listId === id && !t.completed);
+  } else if (view.startsWith('search:')) {
     const kw = state.searchKeyword.toLowerCase();
-    return tasks.filter((t) => (t.title || '').toLowerCase().includes(kw));
+    tasks = liveTasks().filter((t) => (t.title || '').toLowerCase().includes(kw));
+  } else {
+    tasks = liveTasks();
   }
-  return tasks;
+  // 完成状态过滤 chips（trash/completed 视图除外）
+  if (state.searchCompleted && view !== 'trash' && view !== 'completed') {
+    const want = state.searchCompleted === 'true';
+    tasks = tasks.filter((t) => !!t.completed === want);
+  }
+  return applyClientSort(tasks);
+}
+
+/** 客户端二次排序（服务端已排的情况下保持一致） */
+function applyClientSort(tasks) {
+  const s = state.sort;
+  if (s === 'smart') return tasks;
+  const arr = [...tasks];
+  if (s === 'due') arr.sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
+  else if (s === 'importance') arr.sort((a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0));
+  else if (s === 'alpha') arr.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh'));
+  else if (s === 'created') arr.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  else if (s === 'manual') arr.sort((a, b) => (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9));
+  return arr;
+}
+
+function suggestions() {
+  const today = todayStr();
+  return liveTasks().filter((t) => !t.completed &&
+    (!t.myDayDate || t.myDayDate > today) &&
+    (t.important || (t.dueDate && t.dueDate <= today)));
 }
 
 function stepsOfTask(taskId) {
@@ -252,6 +305,7 @@ function counts() {
       ((t.myDayDate && t.myDayDate <= today) || (t.dueDate && t.dueDate <= today))).length,
     important: tasks.filter((t) => !t.completed && t.important).length,
     completed: tasks.filter((t) => t.completed).length,
+    trash: [...state.tasks.values()].filter((t) => t.deleted).length,
   };
 }
 
@@ -260,66 +314,141 @@ function renderAll() {
   renderSidebar();
   renderMain();
   renderDetail();
+  scheduleReminderCheck();
 }
 
 function renderSidebar() {
   const c = counts();
-  const labels = { myday: '我的一天', important: '重要', planned: '已计划', all: '所有任务', completed: '已完成' };
-  els.smartNav.innerHTML = ['myday', 'important', 'planned', 'all', 'completed'].map((v) => {
-    const n = v === 'myday' ? c.myday : v === 'important' ? c.important : v === 'completed' ? c.completed : null;
+  const labels = { myday: '我的一天', important: '重要', planned: '已计划', all: '所有任务', completed: '已完成', trash: '回收站' };
+  els.smartNav.innerHTML = ['myday', 'important', 'planned', 'all', 'completed', 'trash'].map((v) => {
+    const n = v === 'myday' ? c.myday : v === 'important' ? c.important : v === 'completed' ? c.completed : v === 'trash' ? c.trash : null;
     return `<button class="nav-item ${state.view === v ? 'active' : ''}" data-view="${v}">
-      <span class="nav-icon">${{ myday: '☀️', important: '⭐', planned: '📅', all: '📋', completed: '✅' }[v]}</span>${labels[v]}
+      <span class="nav-icon">${{ myday: '☀️', important: '⭐', planned: '📅', all: '📋', completed: '✅', trash: '🗑️' }[v]}</span>${labels[v]}
       ${n ? `<span class="nav-count">${n}</span>` : ''}</button>`;
   }).join('');
   els.smartNav.querySelectorAll('.nav-item').forEach((b) =>
     b.addEventListener('click', () => { state.view = b.dataset.view; renderAll(); }));
 
+  // 清单：按分组渲染 + 未分组
+  const folders = [...state.folders.values()].filter((f) => !f.deleted)
+    .sort((a, b) => (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9) || (a.createdAt || '').localeCompare(b.createdAt || ''));
   const lists = [...state.lists.values()].filter((l) => !l.deleted);
-  els.listNav.innerHTML = lists.map((l) => {
+  let html = '';
+  const renderList = (l) => {
     const n = liveTasks().filter((t) => t.listId === l.id && !t.completed).length;
-    return `<button class="nav-item ${state.view === 'list:' + l.id ? 'active' : ''}" data-view="list:${l.id}">
-      <span class="nav-icon">📂</span>${escapeHtml(l.name)}
-      ${n ? `<span class="nav-count">${n}</span>` : ''}</button>`;
-  }).join('') || '<div class="nav-item" style="color:var(--text-3);cursor:default">暂无清单</div>';
-  els.listNav.querySelectorAll('.nav-item[data-view]').forEach((b) =>
-    b.addEventListener('click', () => { state.view = b.dataset.view; renderAll(); }));
+    const colorStyle = l.color ? ` style="--list-color:${escapeHtml(l.color)}"` : '';
+    return `<div class="list-row ${state.view === 'list:' + l.id ? 'active' : ''}" data-view="list:${l.id}"${colorStyle}>
+      <button class="nav-item list-nav-item" data-view="list:${l.id}">
+        <span class="nav-icon list-icon">${escapeHtml(l.icon || '📄')}</span><span class="list-name">${escapeHtml(l.name)}</span>
+        ${n ? `<span class="nav-count">${n}</span>` : ''}
+      </button>
+      <button class="icon-btn list-edit-btn" data-list-edit="${l.id}" title="编辑清单">✎</button>
+    </div>`;
+  };
+  folders.forEach((f) => {
+    const folderLists = lists.filter((l) => l.folderId === f.id);
+    html += `<div class="folder-group">
+      <div class="folder-title" data-folder="${f.id}">
+        <span class="folder-toggle">▾</span><span>📁 ${escapeHtml(f.name)}</span>
+        <span class="folder-actions">
+          <button class="icon-btn" data-folder-rename="${f.id}" title="重命名分组">✎</button>
+          <button class="icon-btn" data-folder-delete="${f.id}" title="删除分组">✕</button>
+        </span>
+      </div>
+      <nav class="sidebar-nav folder-lists">${folderLists.map(renderList).join('') || '<div class="folder-empty">空分组</div>'}</nav>
+    </div>`;
+  });
+  const ungrouped = lists.filter((l) => !l.folderId || !state.folders.has(l.folderId) || state.folders.get(l.folderId)?.deleted);
+  if (ungrouped.length) {
+    html += `<div class="folder-group">
+      <div class="folder-title folder-title-plain"><span class="folder-toggle">▾</span><span>未分组</span></div>
+      <nav class="sidebar-nav folder-lists">${ungrouped.map(renderList).join('')}</nav>
+    </div>`;
+  }
+  if (!lists.length) {
+    html += '<div class="nav-item" style="color:var(--text-3);cursor:default">暂无清单，点击 ＋ 新建</div>';
+  }
+  els.folderNav.innerHTML = html;
+
+  els.folderNav.querySelectorAll('[data-view]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); state.view = b.dataset.view; renderAll(); }));
+  els.folderNav.querySelectorAll('[data-list-edit]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); openListModal(b.dataset.listEdit); }));
+  els.folderNav.querySelectorAll('[data-folder-rename]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); openFolderModal(b.dataset.folderRename); }));
+  els.folderNav.querySelectorAll('[data-folder-delete]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); deleteFolder(b.dataset.folderDelete); }));
+  els.folderNav.querySelectorAll('.folder-title[data-folder]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const group = el.closest('.folder-group');
+      group.classList.toggle('collapsed');
+    }));
 
   els.userName.textContent = state.user ? state.user.displayName + ' · ' + state.user.email : '';
 }
 
-function renderMain() {
+function viewTitleText() {
   const titles = {
     myday: '我的一天', important: '重要', planned: '已计划',
-    all: '所有任务', completed: '已完成',
+    all: '所有任务', completed: '已完成', trash: '回收站',
   };
-  let title = titles[state.view] || '任务';
-  let subtitle = '';
   if (state.view.startsWith('list:')) {
     const l = state.lists.get(state.view.slice(5));
-    title = l ? l.name : '清单';
+    return l ? `${l.icon || '📄'} ${l.name}` : '清单';
   }
+  if (state.view.startsWith('search:')) {
+    return `搜索: ${state.searchKeyword}`;
+  }
+  return titles[state.view] || '任务';
+}
+
+function renderMain() {
+  els.viewTitle.textContent = viewTitleText();
   const tasks = tasksOfView();
   const open = tasks.filter((t) => !t.completed);
   const done = tasks.filter((t) => t.completed);
-  subtitle = `${open.length} 个未完成` + (done.length ? ` · ${done.length} 个已完成` : '');
-  if (state.view === 'myday') {
-    const today = todayStr();
-    subtitle += ` · ${today}`;
-  }
-  els.viewTitle.textContent = title;
+
+  const today = todayStr();
+  let subtitle = `${open.length} 个未完成` + (done.length ? ` · ${done.length} 个已完成` : '');
+  if (state.view === 'myday') subtitle += ` · ${today}`;
   els.viewSubtitle.textContent = subtitle;
-  els.btnClearCompleted.style.visibility = state.view === 'completed' ? 'visible' : 'hidden';
+  els.btnClearCompleted.style.visibility = (state.view === 'completed') ? 'visible' : 'hidden';
+  els.btnSort.textContent = `排序: ${SORT_LABELS[state.sort] || '智能'} ▾`;
+  els.filterChips.querySelectorAll('.filter-chip').forEach((chip) => {
+    chip.classList.toggle('active', chip.dataset.completed === state.searchCompleted);
+  });
+
+  let html = '';
+
+  // 我的一天：建议区
+  if (state.view === 'myday') {
+    const sug = suggestions();
+    if (sug.length) {
+      html += `<div class="suggestions">
+        <div class="suggestions-title">💡 建议（重要或今天截止的任务）</div>
+        ${sug.slice(0, 5).map((t) => `
+          <div class="suggestion-item" data-id="${t.id}">
+            <span class="suggestion-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
+            ${t.dueDate ? `<span class="task-chip ${dueClass(t.dueDate)}">${fmtDue(t.dueDate)}</span>` : ''}
+            <button class="btn btn-text suggestion-add" data-add-myday="${t.id}">＋ 加入</button>
+          </div>`).join('')}
+      </div>`;
+    }
+  }
 
   if (!tasks.length) {
     const tips = {
-      myday: ['🌞', '今天还没有安排任务', '在上方输入框添加，或把已有任务加入“我的一天”'],
+      myday: ['🌞', '今天还没有安排任务', '在上方输入框添加，或把建议区的任务加入“我的一天”'],
       important: ['⭐', '没有重要任务', '点击任务右侧的星标即可标记为重要'],
       planned: ['📅', '没有已计划的任务', '在任务详情中设置截止日期'],
       completed: ['🎉', '还没有完成的任务', '完成任务后会出现在这里'],
+      trash: ['🗑️', '回收站是空的', '删除的任务会先进入回收站，可恢复或彻底删除'],
       all: ['📋', '还没有任务', '在上方输入框添加第一个任务吧'],
     };
     const tip = tips[state.view] || ['📂', '这个清单还是空的', '在上方输入框添加任务'];
-    els.taskList.innerHTML = `<div class="empty-tip"><span class="emoji">${tip[0]}</span>${tip[1]}<br><span style="font-size:12px">${tip[2]}</span></div>`;
+    html += `<div class="empty-tip"><span class="emoji">${tip[0]}</span>${tip[1]}<br><span style="font-size:12px">${tip[2]}</span></div>`;
+    els.taskList.innerHTML = html;
+    bindTaskListEvents();
     return;
   }
 
@@ -328,38 +457,95 @@ function renderMain() {
     const doneSteps = steps.filter((s) => s.completed).length;
     const atts = attachmentsOfTask(t.id);
     const chips = [];
-    if (t.myDayDate && t.myDayDate <= todayStr()) chips.push('<span class="task-chip myday">☀ 我的一天</span>');
+    if (t.myDayDate && t.myDayDate <= today) chips.push('<span class="task-chip myday">☀ 我的一天</span>');
     if (t.dueDate) chips.push(`<span class="task-chip ${dueClass(t.dueDate)}">📅 ${fmtDue(t.dueDate)}</span>`);
     if (t.reminderAt) chips.push(`<span class="task-chip">${fmtReminder(t.reminderAt)}</span>`);
     if (t.repeatType && t.repeatType !== 'NONE') chips.push('<span class="task-chip">🔁 重复</span>');
     if (steps.length) chips.push(`<span class="task-chip steps">☑ ${doneSteps}/${steps.length}</span>`);
     if (atts.length) chips.push(`<span class="task-chip steps">📎 ${atts.length}</span>`);
-    return `<div class="task-item ${t.completed ? 'completed' : ''} ${state.selectedTaskId === t.id ? 'selected' : ''}" data-id="${t.id}">
+    if (t.deleted) chips.push('<span class="task-chip deleted-chip">已删除</span>');
+    const draggable = (state.view !== 'trash' && state.view !== 'completed') ? 'draggable="true"' : '';
+    return `<div class="task-item ${t.completed ? 'completed' : ''} ${state.selectedTaskId === t.id ? 'selected' : ''}" data-id="${t.id}" ${draggable}>
       <button class="task-check" data-act="complete" title="${t.completed ? '重新打开' : '完成'}"></button>
       <div class="task-main">
         <div class="task-title">${escapeHtml(t.title)}</div>
         ${chips.length ? `<div class="task-meta">${chips.join('')}</div>` : ''}
       </div>
-      <div class="task-actions">
+      ${t.deleted ? `<div class="task-actions">
+          <button class="btn btn-text" data-act="restore" title="恢复任务">↩ 恢复</button>
+          <button class="btn btn-text danger-text" data-act="permanent" title="彻底删除">✕ 彻底删除</button>
+        </div>` :
+      `<div class="task-actions">
         <button class="star-btn ${t.important ? 'active' : ''}" data-act="star" title="重要">${t.important ? '★' : '☆'}</button>
-      </div>
+      </div>`}
     </div>`;
   };
 
-  els.taskList.innerHTML =
-    (open.length ? open.map(row).join('') : '') +
+  html += (open.length ? open.map(row).join('') : '') +
     (done.length ? `<div class="task-group-title">已完成 (${done.length})</div>` + done.map(row).join('') : '');
+  els.taskList.innerHTML = html;
+  bindTaskListEvents();
+}
 
+function bindTaskListEvents() {
   els.taskList.querySelectorAll('.task-item').forEach((el) => {
     const id = el.dataset.id;
     el.addEventListener('click', (e) => {
       const act = e.target.dataset ? e.target.dataset.act : null;
       if (act === 'complete') { e.stopPropagation(); toggleComplete(id); return; }
       if (act === 'star') { e.stopPropagation(); toggleStar(id); return; }
+      if (act === 'restore') { e.stopPropagation(); restoreTask(id); return; }
+      if (act === 'permanent') { e.stopPropagation(); permanentDeleteTask(id); return; }
       state.selectedTaskId = id;
       renderAll();
     });
+    // 拖拽排序
+    el.addEventListener('dragstart', (e) => {
+      dragTaskId = id;
+      e.dataTransfer.effectAllowed = 'move';
+      el.classList.add('dragging');
+    });
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragging');
+      dragTaskId = null;
+    });
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      el.classList.add('drag-over');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.classList.remove('drag-over');
+      handleDrop(id);
+    });
   });
+  // 建议区“加入”按钮
+  els.taskList.querySelectorAll('[data-add-myday]').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMyDay(b.dataset.addMyday);
+    }));
+}
+
+/** 拖拽放置：把 dragTaskId 移动到目标 id 位置 */
+async function handleDrop(targetId) {
+  if (!dragTaskId || dragTaskId === targetId) return;
+  const tasks = tasksOfView();
+  const ids = tasks.map((t) => t.id);
+  const from = ids.indexOf(dragTaskId);
+  const to = ids.indexOf(targetId);
+  if (from < 0 || to < 0) return;
+  ids.splice(to, 0, ids.splice(from, 1)[0]);
+  try {
+    await api('/api/tasks/reorder', { method: 'PUT', body: JSON.stringify(ids) });
+    // 本地立即反映顺序
+    ids.forEach((id, i) => {
+      const t = state.tasks.get(id);
+      if (t) t.sortOrder = (i + 1) * 10;
+    });
+    renderAll();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 /* ---------------- 详情面板 ---------------- */
@@ -369,7 +555,7 @@ function selectedTask() {
 
 function renderDetail() {
   const t = selectedTask();
-  if (!t) { els.detailPanel.classList.add('hidden'); return; }
+  if (!t || t.deleted) { els.detailPanel.classList.add('hidden'); return; }
   els.detailPanel.classList.remove('hidden');
 
   els.detailStar.textContent = t.important ? '★' : '☆';
@@ -382,7 +568,7 @@ function renderDetail() {
 
   const lists = [...state.lists.values()].filter((l) => !l.deleted);
   els.detailList.innerHTML = '<option value="">未归类</option>' +
-    lists.map((l) => `<option value="${l.id}" ${t.listId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
+    lists.map((l) => `<option value="${l.id}" ${t.listId === l.id ? 'selected' : ''}>${escapeHtml(l.icon || '📄')} ${escapeHtml(l.name)}</option>`).join('');
   els.detailDue.value = t.dueDate || '';
   els.detailReminder.value = t.reminderAt ? t.reminderAt.slice(0, 16) : '';
   els.detailRepeat.value = t.repeatType || 'NONE';
@@ -437,36 +623,53 @@ function taskRequestFrom(t, overrides = {}) {
   }, overrides);
 }
 
-/**
- * 判断新任务是否应默认加入“我的一天”：
- * 1. 在“我的一天”视图下创建 → 一定加入；
- * 2. 用户在侧边栏开启了“新任务默认加入我的一天” → 加入。
- */
 function shouldDefaultMyDay() {
   return state.view === 'myday' || state.defaultMyDay;
 }
 
-async function createTask(title, openDetail = false) {
-  title = (title || '').trim();
-  if (!title) return;
+/** 智能语法快速创建 */
+async function createTaskSmart(rawText) {
+  const text = (rawText || '').trim();
+  if (!text) return null;
   try {
-    const myDayDate = shouldDefaultMyDay() ? todayStr() : null;
-    const created = await api('/api/tasks', {
+    const parsed = await api('/api/tasks/parse-smart', {
       method: 'POST',
-      body: JSON.stringify({
-        title,
-        listId: state.view.startsWith('list:') ? state.view.slice(5) : null,
-        myDayDate,
-      }),
+      body: JSON.stringify({ text }),
     });
+    // 解析清单名称 → id
+    let listId = state.view.startsWith('list:') ? state.view.slice(5) : null;
+    if (parsed.listName) {
+      const match = [...state.lists.values()].find((l) => !l.deleted && l.name === parsed.listName);
+      if (match) listId = match.id;
+      else toast(`未找到清单“${parsed.listName}”，任务将归入未归类`, 'error');
+    }
+    const body = {
+      title: parsed.title || text,
+      listId,
+      dueDate: parsed.dueDate,
+      reminderAt: parsed.reminderAt,
+      important: parsed.important,
+      myDayDate: parsed.myDay || shouldDefaultMyDay() ? todayStr() : null,
+      repeatType: parsed.repeatType || 'NONE',
+      repeatInterval: parsed.repeatInterval || 1,
+    };
+    const created = await api('/api/tasks', { method: 'POST', body: JSON.stringify(body) });
     await syncNow();
-    // 快速创建后自动打开详情面板，方便继续设置截止/提醒/步骤等参数
-    if (openDetail && created && created.id) {
+    if (created && created.id) {
       state.selectedTaskId = created.id;
       renderAll();
     }
+    // 解析预览
+    const parts = [];
+    if (parsed.dueDate) parts.push(`截止 ${fmtDue(parsed.dueDate)}`);
+    if (parsed.reminderAt) parts.push(`提醒 ${parsed.reminderAt.replace('T', ' ')}`);
+    if (parsed.important) parts.push('⭐ 重要');
+    if (parsed.repeatType && parsed.repeatType !== 'NONE') parts.push(`🔁 ${parsed.repeatType}`);
+    if (parsed.myDay) parts.push('☀ 我的一天');
+    if (parsed.listName) parts.push(`📂 ${parsed.listName}`);
+    if (parts.length) toast('已识别: ' + parts.join(' · '), 'success');
     return created;
-  } catch (e) { toast(e.message, 'error'); }
+  } catch (e) { toast(e.message, 'error'); return null; }
 }
 
 async function saveTaskField(id, overrides) {
@@ -507,16 +710,43 @@ async function toggleMyDay(id) {
 }
 
 async function deleteTask(id) {
-  if (!confirm('确定删除这个任务吗？')) return;
+  if (!confirm('确定删除这个任务吗？可在回收站恢复。')) return;
   try {
     await api('/api/tasks/' + id, { method: 'DELETE' });
     state.selectedTaskId = null;
     await syncNow();
-    toast('任务已删除', 'success');
+    toast('已移入回收站', 'success');
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ---------------- 步骤操作 ---------------- */
+async function restoreTask(id) {
+  try {
+    await api('/api/tasks/' + id + '/restore', { method: 'POST' });
+    await syncNow();
+    toast('任务已恢复', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function permanentDeleteTask(id) {
+  if (!confirm('彻底删除后将无法恢复，确定吗？')) return;
+  try {
+    await api('/api/tasks/' + id + '/permanent', { method: 'DELETE' });
+    if (state.selectedTaskId === id) state.selectedTaskId = null;
+    await syncNow();
+    toast('已彻底删除', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function clearCompleted() {
+  if (!confirm('确定清除所有已完成任务吗？（会进入回收站）')) return;
+  try {
+    const r = await api('/api/tasks/completed', { method: 'DELETE' });
+    toast(`已清除 ${r.deleted} 个任务`, 'success');
+    await syncNow();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ---------------- 步骤 ---------------- */
 async function addStep(taskId, title) {
   title = (title || '').trim();
   if (!title) return;
@@ -545,7 +775,7 @@ async function deleteStep(stepId) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ---------------- 附件操作 ---------------- */
+/* ---------------- 附件 ---------------- */
 async function uploadFiles(taskId, files) {
   for (const file of files) {
     try {
@@ -589,22 +819,25 @@ async function deleteAttachment(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ---------------- 清单操作 ---------------- */
-async function createList() {
-  const name = prompt('新建清单名称：');
-  if (!name || !name.trim()) return;
+/* ---------------- 清单 / 分组 ---------------- */
+async function createList(name, folderId, color, icon) {
+  name = (name || '').trim();
+  if (!name) return;
   try {
-    await api('/api/lists', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
+    await api('/api/lists', {
+      method: 'POST',
+      body: JSON.stringify({ name, folderId: folderId || null, color: color || null, icon: icon || null }),
+    });
     await syncNow();
   } catch (e) { toast(e.message, 'error'); }
 }
 
-async function renameList(id) {
-  const l = state.lists.get(id);
-  const name = prompt('重命名清单：', l ? l.name : '');
-  if (!name || !name.trim()) return;
+async function updateList(id, name, folderId, color, icon) {
   try {
-    await api('/api/lists/' + id, { method: 'PUT', body: JSON.stringify({ name: name.trim() }) });
+    await api('/api/lists/' + id, {
+      method: 'PUT',
+      body: JSON.stringify({ name, folderId: folderId || null, color: color || null, icon: icon || null }),
+    });
     await syncNow();
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -619,16 +852,108 @@ async function deleteList(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ---------------- 详细创建弹窗 ---------------- */
+async function createFolder(name) {
+  name = (name || '').trim();
+  if (!name) return;
+  try {
+    await api('/api/folders', { method: 'POST', body: JSON.stringify({ name }) });
+    await syncNow();
+  } catch (e) { toast(e.message, 'error'); }
+}
 
+async function renameFolder(id, name) {
+  name = (name || '').trim();
+  if (!name) return;
+  try {
+    await api('/api/folders/' + id, { method: 'PUT', body: JSON.stringify({ name }) });
+    await syncNow();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteFolder(id) {
+  const f = state.folders.get(id);
+  if (!confirm(`确定删除分组“${f ? f.name : ''}”吗？组内清单将变为未分组（不会删除清单）。`)) return;
+  try {
+    await api('/api/folders/' + id, { method: 'DELETE' });
+    await syncNow();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ---------------- 清单编辑弹窗 ---------------- */
+function openListModal(listId) {
+  listEditId = listId || null;
+  const l = listId ? state.lists.get(listId) : null;
+  els.listModalTitle.textContent = l ? '编辑清单' : '新建清单';
+  els.listEditName.value = l ? l.name : '';
+  // 分组下拉
+  const folders = [...state.folders.values()].filter((f) => !f.deleted);
+  els.listEditFolder.innerHTML = '<option value="">未分组</option>' +
+    folders.map((f) => `<option value="${f.id}" ${l && l.folderId === f.id ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('');
+  listEditIcon = l && l.icon ? l.icon : '📋';
+  listEditColor = l && l.color ? l.color : COLORS[0];
+  renderEmojiPicker();
+  renderColorPicker();
+  els.listModal.classList.remove('hidden');
+  setTimeout(() => els.listEditName.focus(), 50);
+}
+
+function renderEmojiPicker() {
+  els.emojiPicker.innerHTML = EMOJIS.map((e) =>
+    `<button type="button" class="emoji-btn ${e === listEditIcon ? 'active' : ''}" data-emoji="${e}">${e}</button>`).join('');
+  els.emojiPicker.querySelectorAll('[data-emoji]').forEach((b) =>
+    b.addEventListener('click', () => {
+      listEditIcon = b.dataset.emoji;
+      renderEmojiPicker();
+    }));
+}
+
+function renderColorPicker() {
+  els.colorPicker.innerHTML = COLORS.map((c) =>
+    `<button type="button" class="color-btn ${c === listEditColor ? 'active' : ''}" data-color="${c}" style="background:${c}"></button>`).join('');
+  els.colorPicker.querySelectorAll('[data-color]').forEach((b) =>
+    b.addEventListener('click', () => {
+      listEditColor = b.dataset.color;
+      renderColorPicker();
+    }));
+}
+
+async function confirmListEdit() {
+  const name = els.listEditName.value.trim();
+  if (!name) { toast('请填写清单名称', 'error'); return; }
+  const folderId = els.listEditFolder.value || null;
+  if (listEditId) {
+    await updateList(listEditId, name, folderId, listEditColor, listEditIcon);
+  } else {
+    await createList(name, folderId, listEditColor, listEditIcon);
+  }
+  els.listModal.classList.add('hidden');
+}
+
+/* ---------------- 分组弹窗 ---------------- */
+function openFolderModal(folderId) {
+  folderEditId = folderId || null;
+  const f = folderId ? state.folders.get(folderId) : null;
+  els.folderModalTitle.textContent = f ? '重命名分组' : '新建分组';
+  els.folderConfirm.textContent = f ? '保存' : '创建';
+  els.folderName.value = f ? f.name : '';
+  els.folderModal.classList.remove('hidden');
+  setTimeout(() => els.folderName.focus(), 50);
+}
+
+async function confirmFolder() {
+  const name = els.folderName.value.trim();
+  if (!name) { toast('请填写分组名称', 'error'); return; }
+  if (folderEditId) await renameFolder(folderEditId, name);
+  else await createFolder(name);
+  els.folderModal.classList.add('hidden');
+}
+
+/* ---------------- 详细创建弹窗 ---------------- */
 function openCreateModal() {
-  // 清单下拉（默认选中当前清单视图）
   const lists = [...state.lists.values()].filter((l) => !l.deleted);
   els.createList.innerHTML = '<option value="">未归类</option>' +
-    lists.map((l) => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
-  if (state.view.startsWith('list:')) {
-    els.createList.value = state.view.slice(5);
-  }
+    lists.map((l) => `<option value="${l.id}">${escapeHtml(l.icon || '📄')} ${escapeHtml(l.name)}</option>`).join('');
+  if (state.view.startsWith('list:')) els.createList.value = state.view.slice(5);
   els.createTitle.value = '';
   els.createDue.value = '';
   els.createReminder.value = '';
@@ -640,17 +965,11 @@ function openCreateModal() {
   setTimeout(() => els.createTitle.focus(), 50);
 }
 
-function closeCreateModal() {
-  els.createModal.classList.add('hidden');
-}
+function closeCreateModal() { els.createModal.classList.add('hidden'); }
 
 async function confirmCreate() {
   const title = els.createTitle.value.trim();
-  if (!title) {
-    toast('请填写任务标题', 'error');
-    els.createTitle.focus();
-    return;
-  }
+  if (!title) { toast('请填写任务标题', 'error'); els.createTitle.focus(); return; }
   try {
     await api('/api/tasks', {
       method: 'POST',
@@ -670,6 +989,67 @@ async function confirmCreate() {
     await syncNow();
     toast('任务已创建', 'success');
   } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ---------------- 浏览器任务提醒 ------------ */
+function notificationsSupported() {
+  return 'Notification' in window;
+}
+
+function updateNotifyButton() {
+  if (!notificationsSupported()) { els.btnEnableNotify.classList.add('hidden'); return; }
+  if (Notification.permission === 'granted') {
+    els.btnEnableNotify.classList.add('hidden');
+  } else if (Notification.permission !== 'denied') {
+    els.btnEnableNotify.classList.remove('hidden');
+  }
+}
+
+async function enableNotifications() {
+  if (!notificationsSupported()) return;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      toast('任务提醒通知已开启', 'success');
+      updateNotifyButton();
+      checkReminders();
+    } else {
+      toast('通知权限被拒绝', 'error');
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function checkReminders() {
+  if (!notificationsSupported() || Notification.permission !== 'granted') return;
+  const now = Date.now();
+  [...state.tasks.values()].forEach((t) => {
+    if (!t.reminderAt || t.completed || t.deleted) return;
+    const key = t.id + '@' + t.reminderAt;
+    if (state.notifiedReminders.has(key)) return;
+    const when = new Date(t.reminderAt.length <= 10 ? t.reminderAt + 'T00:00:00' : t.reminderAt).getTime();
+    if (when <= now) {
+      state.notifiedReminders.add(key);
+      try {
+        new Notification('⏰ 任务提醒: ' + t.title, {
+          body: t.notes ? t.notes.slice(0, 80) : '来自 CloudTodo 的任务提醒',
+          tag: key,
+        });
+      } catch (e) { /* ignore */ }
+    }
+  });
+}
+
+let reminderTimer = null;
+function scheduleReminderCheck() {
+  if (reminderTimer) return;
+  reminderTimer = setInterval(checkReminders, 30000);
+  checkReminders();
+}
+
+/* ---------------- 主题 ---------------- */
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.darkMode ? 'dark' : 'light');
+  els.settingDarkMode.checked = state.darkMode;
 }
 
 /* ---------------- 认证 ---------------- */
@@ -711,7 +1091,7 @@ function logout(callApi = true) {
   state.lastSync = null;
   localStorage.removeItem('ct_token');
   localStorage.removeItem('ct_last_sync');
-  state.tasks.clear(); state.lists.clear(); state.steps.clear(); state.attachments.clear();
+  state.tasks.clear(); state.lists.clear(); state.steps.clear(); state.attachments.clear(); state.folders.clear();
   if (callApi) location.reload();
 }
 
@@ -736,49 +1116,106 @@ function bindEvents() {
   els.authForm.addEventListener('submit', submitAuth);
   els.btnLogout.addEventListener('click', () => logout(true));
   els.btnSync.addEventListener('click', () => syncNow(true));
-  els.btnNewList.addEventListener('click', createList);
-  els.btnClearCompleted.addEventListener('click', async () => {
-    if (!confirm('确定清除所有已完成任务吗？')) return;
-    try {
-      const r = await api('/api/tasks/completed', { method: 'DELETE' });
-      toast(`已清除 ${r.deleted} 个任务`, 'success');
-      await syncNow();
-    } catch (e) { toast(e.message, 'error'); }
-  });
+  els.btnNewList.addEventListener('click', () => openListModal(null));
+  els.btnNewFolder.addEventListener('click', () => openFolderModal(null));
+  els.btnClearCompleted.addEventListener('click', clearCompleted);
 
-  els.quickAdd.addEventListener('keydown', (e) => {
+  // 搜索（回车触发）
+  els.searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      createTask(els.quickAdd.value, true);
-      els.quickAdd.value = '';
+      const kw = els.searchInput.value.trim();
+      if (kw) {
+        state.searchKeyword = kw;
+        state.view = 'search:' + kw;
+      } else {
+        state.view = 'myday';
+      }
+      renderAll();
     }
   });
 
+  // 完成状态过滤 chips
+  els.filterChips.querySelectorAll('.filter-chip').forEach((chip) =>
+    chip.addEventListener('click', () => {
+      state.searchCompleted = chip.dataset.completed;
+      renderAll();
+    }));
+
+  // 排序菜单
+  els.btnSort.addEventListener('click', (e) => {
+    e.stopPropagation();
+    els.sortMenu.classList.toggle('hidden');
+  });
+  els.sortMenu.querySelectorAll('[data-sort]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.sort = b.dataset.sort;
+      localStorage.setItem('ct_sort', state.sort);
+      els.sortMenu.classList.add('hidden');
+      renderAll();
+    }));
+  document.addEventListener('click', () => els.sortMenu.classList.add('hidden'));
+
+  // 快速添加：智能语法
+  els.quickAdd.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const v = els.quickAdd.value;
+      els.quickAdd.value = '';
+      els.parsePreview.classList.add('hidden');
+      createTaskSmart(v);
+    }
+  });
+  els.quickAdd.addEventListener('input', () => {
+    const v = els.quickAdd.value;
+    const hasSyntax = /[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|\d+\s*[点:：]/.test(v);
+    if (hasSyntax && v.trim()) {
+      els.parsePreview.textContent = '✨ 检测到智能语法，回车后将自动识别日期/提醒/重复/清单/星标';
+      els.parsePreview.classList.remove('hidden');
+    } else {
+      els.parsePreview.classList.add('hidden');
+    }
+  });
   els.btnQuickDetail.addEventListener('click', openCreateModal);
+
+  // 弹窗
   els.createModalClose.addEventListener('click', closeCreateModal);
   els.createCancel.addEventListener('click', closeCreateModal);
   els.createConfirm.addEventListener('click', confirmCreate);
-  els.createModal.addEventListener('click', (e) => {
-    if (e.target === els.createModal) closeCreateModal();
-  });
+  els.createModal.addEventListener('click', (e) => { if (e.target === els.createModal) closeCreateModal(); });
+  els.createTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmCreate(); } });
+
+  els.listModalClose.addEventListener('click', () => els.listModal.classList.add('hidden'));
+  els.listEditCancel.addEventListener('click', () => els.listModal.classList.add('hidden'));
+  els.listEditConfirm.addEventListener('click', confirmListEdit);
+  els.listModal.addEventListener('click', (e) => { if (e.target === els.listModal) els.listModal.classList.add('hidden'); });
+
+  els.folderModalClose.addEventListener('click', () => els.folderModal.classList.add('hidden'));
+  els.folderCancel.addEventListener('click', () => els.folderModal.classList.add('hidden'));
+  els.folderConfirm.addEventListener('click', confirmFolder);
+  els.folderName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmFolder(); } });
+  els.folderModal.addEventListener('click', (e) => { if (e.target === els.folderModal) els.folderModal.classList.add('hidden'); });
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.createModal.classList.contains('hidden')) closeCreateModal();
-    if (e.key === 'Enter' && e.ctrlKey && !els.createModal.classList.contains('hidden')) confirmCreate();
-  });
-  els.createTitle.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); confirmCreate(); }
+    if (e.key !== 'Escape') return;
+    [els.createModal, els.listModal, els.folderModal].forEach((m) => m.classList.add('hidden'));
   });
 
-  // 设置：新任务默认加入我的一天
+  // 设置
   els.settingDefaultMyday.checked = state.defaultMyDay;
   els.settingDefaultMyday.addEventListener('change', () => {
     state.defaultMyDay = els.settingDefaultMyday.checked;
     localStorage.setItem('ct_default_myday', state.defaultMyDay ? '1' : '0');
     toast(state.defaultMyDay ? '已开启：新任务默认加入我的一天' : '已关闭：新任务不再默认加入我的一天');
   });
-
-  els.btnCloseDetail.addEventListener('click', () => { state.selectedTaskId = null; renderAll(); });
+  els.settingDarkMode.checked = state.darkMode;
+  els.settingDarkMode.addEventListener('change', () => {
+    state.darkMode = els.settingDarkMode.checked;
+    localStorage.setItem('ct_dark', state.darkMode ? '1' : '0');
+    applyTheme();
+  });
+  els.btnEnableNotify.addEventListener('click', enableNotifications);
 
   // 详情编辑
+  els.btnCloseDetail.addEventListener('click', () => { state.selectedTaskId = null; renderAll(); });
   els.detailStar.addEventListener('click', () => {
     const t = selectedTask(); if (t) saveTaskField(t.id, { important: !t.important });
   });
@@ -829,19 +1266,6 @@ function bindEvents() {
     els.fileInput.value = '';
   });
 
-  // 清单重命名/删除：右键点击
-  els.listNav.addEventListener('contextmenu', (e) => {
-    const btn = e.target.closest('.nav-item[data-view^="list:"]');
-    if (!btn) return;
-    e.preventDefault();
-    const id = btn.dataset.view.slice(5);
-    if (confirm('点击“确定”重命名清单，“取消”改为删除清单')) {
-      renameList(id);
-    } else {
-      deleteList(id);
-    }
-  });
-
   // 网络状态
   window.addEventListener('online', () => { state.online = true; syncNow(); });
   window.addEventListener('offline', () => { state.online = false; setSyncStatus('offline'); });
@@ -849,6 +1273,8 @@ function bindEvents() {
 
 /* ---------------- 启动 ---------------- */
 (function start() {
+  applyTheme();
+  updateNotifyButton();
   bindEvents();
   setAuthMode('login');
   if (state.token) {

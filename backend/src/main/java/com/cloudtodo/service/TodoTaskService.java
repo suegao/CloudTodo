@@ -18,13 +18,16 @@ import com.cloudtodo.repository.TodoListRepository;
 import com.cloudtodo.repository.TodoTaskRepository;
 import com.cloudtodo.util.CurrentUserService;
 import com.cloudtodo.util.DateUtil;
+import com.cloudtodo.util.SmartParseUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +49,7 @@ public class TodoTaskService {
     private final TodoListRepository listRepository;
     private final TaskStepRepository stepRepository;
     private final AttachmentRepository attachmentRepository;
+    private final AttachmentService attachmentService;
     private final CurrentUserService currentUserService;
     private final TaskMapper mapper;
 
@@ -61,9 +65,78 @@ public class TodoTaskService {
     }
 
     @Transactional(readOnly = true)
+    public List<TaskDto> findForView(String listId, boolean importantOnly, boolean myDayOnly,
+                                     boolean plannedOnly, Boolean completed, String keyword,
+                                     String sort) {
+        User user = currentUserService.get();
+        List<TodoTask> tasks = taskRepository.findForView(user.getId(), listId, importantOnly, myDayOnly,
+                plannedOnly, completed, LocalDate.now(), blankToNull(keyword));
+        return enrich(applySort(tasks, sort));
+    }
+
+    /** 排序选项：smart(默认智能排序) / due / importance / alpha / created / manual */
+    private List<TodoTask> applySort(List<TodoTask> tasks, String sort) {
+        if (sort == null || sort.isBlank() || "smart".equalsIgnoreCase(sort)) {
+            return tasks;
+        }
+        Comparator<TodoTask> cmp = switch (sort.toLowerCase()) {
+            case "due" -> Comparator.comparing(TodoTask::getDueDate, Comparator.nullsLast(Comparator.naturalOrder()));
+            case "importance" -> Comparator.comparing(TodoTask::isImportant).reversed();
+            case "alpha" -> Comparator.comparing(TodoTask::getTitle, Comparator.nullsLast(Comparator.naturalOrder()));
+            case "created" -> Comparator.comparing(TodoTask::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+            case "manual" -> Comparator.comparing(TodoTask::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()));
+            default -> null;
+        };
+        if (cmp == null) return tasks;
+        return tasks.stream().sorted(cmp).toList();
+    }
+
+    @Transactional(readOnly = true)
     public TaskDto get(String id) {
         User user = currentUserService.get();
         return mapper.toDto(getOwnedTask(id, user.getId()), stepsOf(id), attachmentCount(id));
+    }
+
+    /** 回收站列表 */
+    @Transactional(readOnly = true)
+    public List<TaskDto> listTrash() {
+        User user = currentUserService.get();
+        return enrich(taskRepository.findByUserIdAndDeletedTrueOrderByUpdatedAtDesc(user.getId()));
+    }
+
+    /** 我的一天“建议”任务 */
+    @Transactional(readOnly = true)
+    public List<TaskDto> suggestions() {
+        User user = currentUserService.get();
+        return enrich(taskRepository.findSuggestions(user.getId(), LocalDate.now()));
+    }
+
+    /** 从回收站恢复（连同其步骤一起恢复） */
+    @Transactional
+    public TaskDto restore(String id) {
+        User user = currentUserService.get();
+        TodoTask task = taskRepository.findByIdAndUserId(id, user.getId())
+                .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
+        task.setDeleted(false);
+        task = taskRepository.save(task);
+        for (TaskStep s : stepRepository.findByTaskId(task.getId())) {
+            if (s.isDeleted()) {
+                s.setDeleted(false);
+                stepRepository.save(s);
+            }
+        }
+        return mapper.toDto(task, stepsOf(task.getId()), attachmentCount(task.getId()));
+    }
+
+    /** 彻底删除（任务、步骤、附件记录及物理文件） */
+    @Transactional
+    public void deletePermanent(String id) throws IOException {
+        User user = currentUserService.get();
+        TodoTask task = taskRepository.findByIdAndUserId(id, user.getId())
+                .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
+        attachmentService.hardDeleteForTask(task.getId());
+        stepRepository.deleteAll(stepRepository.findByTaskId(task.getId()));
+        taskRepository.delete(task);
     }
 
     // ==================== 创建 / 更新 ====================
@@ -338,5 +411,10 @@ public class TodoTaskService {
 
     private String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /** 快速添加智能语法解析 */
+    public SmartParseUtil.ParsedTask parseSmart(String text) {
+        return SmartParseUtil.parse(text);
     }
 }

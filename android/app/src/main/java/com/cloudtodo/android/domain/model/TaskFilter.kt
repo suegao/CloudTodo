@@ -7,13 +7,21 @@ enum class TaskFilter(val label: String, val icon: String) {
     PLANNED("已计划", "📅"),
     ALL("所有任务", "📋"),
     COMPLETED("已完成", "✅"),
+    TRASH("回收站", "🗑"),
+    SEARCH("搜索", "🔍"),
     LIST("清单", "📂"),
 }
 
-/** 当前视图：智能列表或指定清单 */
+/** 当前视图：智能列表、搜索或指定清单 */
 data class FilterSpec(
     val filter: TaskFilter = TaskFilter.MY_DAY,
     val listId: String? = null,
+    val keyword: String = "",
+    val includeCompleted: Boolean = false,
 ) {
-    val key: String get() = if (filter == TaskFilter.LIST) "list:${listId ?: ""}" else filter.name
+    val key: String get() = when (filter) {
+        TaskFilter.LIST -> "list:${listId ?: ""}"
+        TaskFilter.SEARCH -> "search:$keyword:$includeCompleted"
+        else -> filter.name
+    }
 }

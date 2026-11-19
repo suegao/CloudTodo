@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudtodo.android.ServiceLocator
 import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
+import com.cloudtodo.android.data.local.db.entity.FolderEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
@@ -29,6 +30,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** 排序方式 */
+enum class SortMode(val label: String) {
+    SMART("智能排序"),
+    DUE("按截止日期"),
+    IMPORTANCE("按重要性"),
+    ALPHA("按名称"),
+    CREATED("按创建时间"),
+    MANUAL("手动排序"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SortMode = entries.firstOrNull { it.name == key } ?: SMART
+    }
+}
+
 data class LoginUiState(
     val checking: Boolean = true,
     val loggedIn: Boolean = false,
@@ -44,10 +60,13 @@ data class LoginUiState(
 data class MainUiState(
     val filter: FilterSpec = FilterSpec(),
     val lists: List<ListEntity> = emptyList(),
+    val folders: List<FolderEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
+    val suggestions: List<TaskEntity> = emptyList(),
     val syncing: Boolean = false,
     val lastSyncText: String = "尚未同步",
     val storageType: String? = null,
+    val sortMode: SortMode = SortMode.SMART,
     val message: String? = null,
 )
 
@@ -97,19 +116,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            combine(repo.observeLists(), _filter.flatMapLatest { repo.observeTasks(it) }) { lists, tasks ->
-                lists to tasks
-            }.collect { (lists, tasks) ->
-                _mainState.update { it.copy(lists = lists, tasks = tasks) }
-            }
+            combine(
+                repo.observeLists(),
+                repo.observeFolders(),
+                _filter.flatMapLatest { repo.observeTasks(it) },
+                repo.observeSuggestions(),
+            ) { lists, folders, tasks, suggestions ->
+                _mainState.update {
+                    it.copy(
+                        lists = lists,
+                        folders = folders,
+                        tasks = applySort(tasks),
+                        suggestions = suggestions,
+                    )
+                }
+            }.collect { /* 状态已在 transform 中更新 */ }
         }
         viewModelScope.launch {
             _filter.collect { f -> _mainState.update { it.copy(filter = f) } }
         }
         viewModelScope.launch {
+            val sortKey = ServiceLocator.settings.sort.first()
+            _mainState.update { it.copy(sortMode = SortMode.fromKey(sortKey)) }
+        }
+        viewModelScope.launch {
             repo.storageType()?.let { type ->
                 _mainState.update { it.copy(storageType = type) }
             }
+        }
+    }
+
+    /** 本地排序（与 Web 端一致的排序选项） */
+    private fun applySort(tasks: List<TaskEntity>): List<TaskEntity> {
+        return when (_mainState.value.sortMode) {
+            SortMode.DUE -> tasks.sortedWith(compareBy({ it.dueDate == null }, { it.dueDate }))
+            SortMode.IMPORTANCE -> tasks.sortedByDescending { it.important }
+            SortMode.ALPHA -> tasks.sortedBy { it.title }
+            SortMode.CREATED -> tasks.sortedBy { it.createdAt }
+            SortMode.MANUAL -> tasks.sortedWith(compareBy({ it.sortOrder == null }, { it.sortOrder }))
+            SortMode.SMART -> tasks
+        }
+    }
+
+    fun setSortMode(mode: SortMode) {
+        _mainState.update { it.copy(sortMode = mode) }
+        viewModelScope.launch {
+            ServiceLocator.settings.setSort(mode.name)
+            // 重新应用排序
+            _mainState.update { s -> s.copy(tasks = applySort(s.tasks)) }
         }
     }
 
@@ -162,6 +216,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedId.value = id
     }
 
+    /** 搜索 */
+    fun search(keyword: String, includeCompleted: Boolean = false) {
+        if (keyword.isBlank()) {
+            setFilter(FilterSpec(TaskFilter.ALL))
+        } else {
+            setFilter(FilterSpec(TaskFilter.SEARCH, keyword = keyword, includeCompleted = includeCompleted))
+        }
+    }
+
     /* ---------------- 任务操作 ---------------- */
 
     fun createTask(title: String, listId: String? = null) {
@@ -169,8 +232,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.createTask(title, listId) }
     }
 
+    /** 智能语法创建 */
+    fun createTaskSmart(text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            repo.createTaskSmart(text)
+        }
+    }
+
     fun setTitle(id: String, title: String) = launchRepo { repo.setTitle(id, title) }
-    fun setNotes(id: String, notes: String) = launchRepo { repo.setNotes(id, notes) }
+    fun setNotes(id: String, notes: String?) = launchRepo { repo.setNotes(id, notes) }
     fun setDueDate(id: String, due: String?) = launchRepo { repo.setDueDate(id, due) }
     fun setReminder(id: String, reminder: String?) = launchRepo { repo.setReminder(id, reminder) }
     fun setImportant(id: String, important: Boolean) = launchRepo { repo.setImportant(id, important) }
@@ -182,15 +253,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectTask(null)
         launchRepo { repo.deleteTask(id) }
     }
+    fun restoreTask(id: String) = launchRepo { repo.restoreTask(id) }
+
+    fun deleteTaskPermanent(id: String) {
+        viewModelScope.launch {
+            val ok = repo.deleteTaskPermanent(id)
+            _mainState.update {
+                it.copy(message = if (ok) "已彻底删除" else "彻底删除失败（离线？），任务保留在回收站")
+            }
+        }
+    }
 
     fun clearCompleted() = launchRepo { repo.clearCompleted() }
 
-    fun createList(name: String) = launchRepo { repo.createList(name) }
-    fun renameList(id: String, name: String) = launchRepo { repo.renameList(id, name) }
+    /* ---------------- 清单 / 分组 ---------------- */
+
+    fun createList(name: String, folderId: String? = null, color: String? = null, icon: String? = null) =
+        launchRepo { repo.createList(name, folderId, color, icon) }
+
+    fun updateList(id: String, name: String, folderId: String?, color: String?, icon: String?) =
+        launchRepo { repo.updateList(id, name, folderId, color, icon) }
+
     fun deleteList(id: String) {
         if (_filter.value.listId == id) setFilter(FilterSpec(TaskFilter.ALL))
         launchRepo { repo.deleteList(id) }
     }
+
+    fun createFolder(name: String) = launchRepo { repo.createFolder(name) }
+    fun renameFolder(id: String, name: String) = launchRepo { repo.renameFolder(id, name) }
+    fun deleteFolder(id: String) = launchRepo { repo.deleteFolder(id) }
 
     /* ---------------- 步骤 ---------------- */
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,13 +16,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
@@ -39,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -59,17 +65,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cloudtodo.android.data.local.db.entity.FolderEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.domain.model.FilterSpec
 import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.ui.MainUiState
 import com.cloudtodo.android.ui.MainViewModel
+import com.cloudtodo.android.ui.SortMode
 import com.cloudtodo.android.util.DateUtils
 import kotlinx.coroutines.launch
 
 /**
- * 主界面：抽屉导航（智能列表 + 用户清单）+ 任务列表。
+ * 主界面：抽屉导航（智能列表 + 分组清单）+ 任务列表 + 建议区 + 回收站。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +94,12 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by remember { mutableStateOf(false) }
     var showClearCompletedDialog by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchKeyword by remember { mutableStateOf("") }
+    var searchIncludeCompleted by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+    var editingList by remember { mutableStateOf<ListEntity?>(null) }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -107,8 +120,10 @@ fun MainScreen(
                         scope.launch { drawerState.close() }
                     },
                     onCreateList = { showAddDialog = true },
-                    onRenameList = { id, name -> viewModel.renameList(id, name) },
-                    onDeleteList = { id -> viewModel.deleteList(id) },
+                    onCreateFolder = { viewModel.createFolder(it) },
+                    onRenameFolder = { id, name -> viewModel.renameFolder(id, name) },
+                    onDeleteFolder = { id -> viewModel.deleteFolder(id) },
+                    onEditList = { editingList = it },
                     onLogout = onLogout,
                 )
             }
@@ -133,6 +148,29 @@ fun MainScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showSearch = !showSearch }) {
+                            Icon(Icons.Filled.Search, contentDescription = "搜索")
+                        }
+                        IconButton(onClick = { sortMenuExpanded = true }) {
+                            Icon(Icons.Filled.Sort, contentDescription = "排序")
+                        }
+                        DropdownMenu(
+                            expanded = sortMenuExpanded,
+                            onDismissRequest = { sortMenuExpanded = false },
+                        ) {
+                            SortMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(mode.label) },
+                                    leadingIcon = {
+                                        if (mode == state.sortMode) Text("✓") else Text(" ")
+                                    },
+                                    onClick = {
+                                        viewModel.setSortMode(mode)
+                                        sortMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
                         IconButton(onClick = viewModel::syncNow) {
                             Icon(Icons.Filled.Sync, contentDescription = "同步")
                         }
@@ -162,21 +200,74 @@ fun MainScreen(
                 )
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = { showAddDialog = true },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("添加任务") },
-                )
+                if (state.filter.filter != TaskFilter.TRASH) {
+                    ExtendedFloatingActionButton(
+                        onClick = { showAddDialog = true },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        text = { Text("添加任务") },
+                    )
+                }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { padding ->
-            TaskListContent(
-                state = state,
-                modifier = Modifier.padding(padding),
-                onToggleComplete = { viewModel.setCompleted(it.id, !it.completed) },
-                onToggleImportant = { viewModel.setImportant(it.id, !it.important) },
-                onOpenTask = onOpenTask,
-            )
+            Column(modifier = Modifier.padding(padding)) {
+                // 搜索栏
+                if (showSearch) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = searchKeyword,
+                            onValueChange = { searchKeyword = it },
+                            placeholder = { Text("搜索任务标题") },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchKeyword.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        searchKeyword = ""
+                                        viewModel.setFilter(FilterSpec(TaskFilter.ALL))
+                                    }) {
+                                        Icon(Icons.Filled.Clear, contentDescription = "清空")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = searchIncludeCompleted,
+                                onCheckedChange = {
+                                    searchIncludeCompleted = it
+                                    if (searchKeyword.isNotBlank()) {
+                                        viewModel.search(searchKeyword, it)
+                                    }
+                                },
+                            )
+                            Text("含已完成", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(
+                            onClick = { viewModel.search(searchKeyword, searchIncludeCompleted) },
+                            enabled = searchKeyword.isNotBlank(),
+                        ) { Text("搜索") }
+                    }
+                }
+                TaskListContent(
+                    state = state,
+                    modifier = Modifier,
+                    onToggleComplete = { viewModel.setCompleted(it.id, !it.completed) },
+                    onToggleImportant = { viewModel.setImportant(it.id, !it.important) },
+                    onAddToMyDay = { viewModel.setMyDay(it.id, DateUtils.today()) },
+                    onRestore = { viewModel.restoreTask(it.id) },
+                    onPermanentDelete = { viewModel.deleteTaskPermanent(it.id) },
+                    onOpenTask = onOpenTask,
+                )
+            }
         }
     }
 
@@ -185,11 +276,9 @@ fun MainScreen(
         AddTaskDialog(
             initialListId = if (isListView) state.filter.listId else null,
             lists = state.lists,
+            smartCreate = { text -> viewModel.createTaskSmart(text) },
+            plainCreate = { title, listId -> viewModel.createTask(title, listId) },
             onDismiss = { showAddDialog = false },
-            onConfirm = { title, listId ->
-                viewModel.createTask(title, listId)
-                showAddDialog = false
-            },
         )
     }
 
@@ -209,11 +298,29 @@ fun MainScreen(
             },
         )
     }
+
+    // 清单编辑对话框（名称/分组/颜色/图标）
+    editingList?.let { list ->
+        ListEditDialog(
+            list = list,
+            folders = state.folders,
+            onDismiss = { editingList = null },
+            onConfirm = { name, folderId, color, icon ->
+                viewModel.updateList(list.id, name, folderId, color, icon)
+                editingList = null
+            },
+            onDelete = {
+                viewModel.deleteList(list.id)
+                editingList = null
+            },
+        )
+    }
 }
 
 @Composable
 private fun filterTitle(spec: FilterSpec): String {
     if (spec.filter == TaskFilter.LIST) return "清单任务"
+    if (spec.filter == TaskFilter.SEARCH) return "搜索: ${spec.keyword}"
     return spec.filter.label
 }
 
@@ -225,10 +332,15 @@ private fun DrawerContent(
     currentKey: String,
     onSelect: (FilterSpec) -> Unit,
     onCreateList: () -> Unit,
-    onRenameList: (String, String) -> Unit,
-    onDeleteList: (String) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onRenameFolder: (String, String) -> Unit,
+    onDeleteFolder: (String) -> Unit,
+    onEditList: (ListEntity) -> Unit,
     onLogout: () -> Unit,
 ) {
+    var showFolderDialog by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
         Text(
             "CloudTodo",
@@ -237,18 +349,10 @@ private fun DrawerContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
         )
-        Text(
-            "智能列表",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-        )
+        // 智能列表
         listOf(
-            TaskFilter.MY_DAY,
-            TaskFilter.IMPORTANT,
-            TaskFilter.PLANNED,
-            TaskFilter.ALL,
-            TaskFilter.COMPLETED,
+            TaskFilter.MY_DAY, TaskFilter.IMPORTANT, TaskFilter.PLANNED,
+            TaskFilter.ALL, TaskFilter.COMPLETED, TaskFilter.TRASH,
         ).forEach { filter ->
             NavigationDrawerItem(
                 label = { Text(filter.label) },
@@ -258,6 +362,8 @@ private fun DrawerContent(
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
+
+        // 清单区
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -270,11 +376,77 @@ private fun DrawerContent(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            IconButton(onClick = onCreateList) {
-                Icon(Icons.Filled.Add, contentDescription = "新建清单")
+            Row {
+                IconButton(onClick = { showFolderDialog = true }) {
+                    Text("📁＋", style = MaterialTheme.typography.bodyMedium)
+                }
+                IconButton(onClick = onCreateList) {
+                    Icon(Icons.Filled.Add, contentDescription = "新建清单")
+                }
             }
         }
-        if (state.lists.isEmpty()) {
+
+        // 分组清单
+        val folders = state.folders
+        val lists = state.lists
+        folders.forEach { folder ->
+            val folderLists = lists.filter { it.folderId == folder.id }
+            Row(
+                modifier = Modifier.padding(start = 24.dp, top = 4.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "📁 ${folder.name}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { onRenameFolder(folder.id, folder.name) }) {
+                    Icon(Icons.Filled.Edit, contentDescription = "重命名分组", modifier = Modifier.size(16.dp))
+                }
+                IconButton(onClick = { onDeleteFolder(folder.id) }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "删除分组", modifier = Modifier.size(16.dp))
+                }
+            }
+            folderLists.forEach { list ->
+                ListDrawerItem(
+                    list = list,
+                    selected = currentKey == "list:${list.id}",
+                    onSelect = { onSelect(FilterSpec(TaskFilter.LIST, list.id)) },
+                    onEdit = { onEditList(list) },
+                )
+            }
+            if (folderLists.isEmpty()) {
+                Text(
+                    "空分组",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 36.dp),
+                )
+            }
+        }
+
+        // 未分组
+        val ungrouped = lists.filter { l ->
+            l.folderId == null || folders.none { it.id == l.folderId }
+        }
+        if (ungrouped.isNotEmpty()) {
+            Text(
+                "未分组",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+            ungrouped.forEach { list ->
+                ListDrawerItem(
+                    list = list,
+                    selected = currentKey == "list:${list.id}",
+                    onSelect = { onSelect(FilterSpec(TaskFilter.LIST, list.id)) },
+                    onEdit = { onEditList(list) },
+                )
+            }
+        }
+        if (lists.isEmpty() && folders.isEmpty()) {
             Text(
                 "暂无清单，点击 + 新建",
                 style = MaterialTheme.typography.bodySmall,
@@ -282,26 +454,7 @@ private fun DrawerContent(
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
         }
-        state.lists.forEach { list ->
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NavigationDrawerItem(
-                    label = { Text(list.name) },
-                    icon = { Text("📂") },
-                    selected = currentKey == "list:${list.id}",
-                    onClick = { onSelect(FilterSpec(TaskFilter.LIST, list.id)) },
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { onRenameList(list.id, list.name) }) {
-                    Icon(Icons.Filled.Edit, contentDescription = "重命名", modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { onDeleteList(list.id) }) {
-                    Icon(Icons.Filled.Delete, contentDescription = "删除", modifier = Modifier.size(18.dp))
-                }
-            }
-        }
+
         Spacer(Modifier.height(16.dp))
         Text(
             "存储: " + when (state.storageType) {
@@ -321,6 +474,182 @@ private fun DrawerContent(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
+
+    if (showFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { showFolderDialog = false },
+            title = { Text("新建分组") },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    label = { Text("分组名称") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (newFolderName.isNotBlank()) {
+                            onCreateFolder(newFolderName.trim())
+                            newFolderName = ""
+                        }
+                        showFolderDialog = false
+                    },
+                ) { Text("创建") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFolderDialog = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ListDrawerItem(
+    list: ListEntity,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NavigationDrawerItem(
+            label = { Text("${list.icon ?: "📄"} ${list.name}") },
+            selected = selected,
+            onClick = onSelect,
+            modifier = Modifier.weight(1f),
+        )
+        if (!list.color.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .size(10.dp)
+                    .background(
+                        color = runCatching { Color(android.graphics.Color.parseColor(list.color)) }.getOrDefault(MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(5.dp),
+                    ),
+            )
+        }
+        IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Filled.Edit, contentDescription = "编辑清单", modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** 清单编辑对话框：名称 / 分组 / 颜色 / 图标 */
+@Composable
+private fun ListEditDialog(
+    list: ListEntity,
+    folders: List<FolderEntity>,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String?, String?, String?) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var name by remember { mutableStateOf(list.name) }
+    var folderId by remember { mutableStateOf(list.folderId) }
+    var color by remember { mutableStateOf(list.color ?: "#2564CF") }
+    var icon by remember { mutableStateOf(list.icon ?: "📋") }
+    val icons = listOf("📋", "💼", "🏠", "🛒", "📚", "💪", "🎯", "✈️", "🎂", "💰", "🔧", "🎵")
+    val colors = listOf("#2564CF", "#107C10", "#D13438", "#FFB900", "#8764B8", "#00B7C3", "#E86A92", "#7A7574")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("编辑清单") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("清单名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("所属分组", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { folderId = null }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = folderId == null, onCheckedChange = { folderId = null })
+                    Text("未分组")
+                }
+                folders.forEach { folder ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { folderId = folder.id }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = folderId == folder.id, onCheckedChange = { folderId = folder.id })
+                        Text("📁 ${folder.name}")
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("图标", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    icons.take(6).forEach { e ->
+                        TextButton(onClick = { icon = e }) {
+                            Text(
+                                e,
+                                style = if (e == icon) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    icons.drop(6).forEach { e ->
+                        TextButton(onClick = { icon = e }) {
+                            Text(
+                                e,
+                                style = if (e == icon) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("主题色", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    colors.forEach { c ->
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .background(
+                                    color = runCatching { Color(android.graphics.Color.parseColor(c)) }.getOrDefault(Color.Gray),
+                                    shape = RoundedCornerShape(15.dp),
+                                )
+                                .clickable { color = c },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (c == color) Text("✓", color = Color.White)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(name, folderId, color, icon) },
+                enabled = name.isNotBlank(),
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
+    )
 }
 
 /* ---------------- 任务列表 ---------------- */
@@ -331,8 +660,58 @@ private fun TaskListContent(
     modifier: Modifier = Modifier,
     onToggleComplete: (TaskEntity) -> Unit,
     onToggleImportant: (TaskEntity) -> Unit,
+    onAddToMyDay: (TaskEntity) -> Unit,
+    onRestore: (TaskEntity) -> Unit,
+    onPermanentDelete: (TaskEntity) -> Unit,
     onOpenTask: (String) -> Unit,
 ) {
+    // 我的一天：建议区
+    if (state.filter.filter == TaskFilter.MY_DAY && state.suggestions.isNotEmpty()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    "💡 建议（重要或今天截止的任务）",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                state.suggestions.take(5).forEach { task ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = (if (task.important) "⭐ " else "") + task.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!task.dueDate.isNullOrBlank()) {
+                            Text(
+                                text = DateUtils.formatDue(task.dueDate),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (DateUtils.isOverdue(task.dueDate)) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        TextButton(onClick = { onAddToMyDay(task) }) { Text("＋ 加入") }
+                    }
+                }
+            }
+        }
+    }
+
     val tasks = state.tasks
     if (tasks.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -343,13 +722,19 @@ private fun TaskListContent(
                         TaskFilter.IMPORTANT -> "★"
                         TaskFilter.PLANNED -> "📅"
                         TaskFilter.COMPLETED -> "✅"
+                        TaskFilter.TRASH -> "🗑"
+                        TaskFilter.SEARCH -> "🔍"
                         else -> "📋"
                     },
                     style = MaterialTheme.typography.displayLarge,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "暂无任务，点击右下角添加",
+                    when (state.filter.filter) {
+                        TaskFilter.TRASH -> "回收站是空的"
+                        TaskFilter.SEARCH -> "没有找到相关任务"
+                        else -> "暂无任务，点击右下角添加"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -359,15 +744,20 @@ private fun TaskListContent(
     }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(tasks, key = { it.id }) { task ->
             TaskRow(
                 task = task,
+                inTrash = state.filter.filter == TaskFilter.TRASH,
                 onToggleComplete = { onToggleComplete(task) },
                 onToggleImportant = { onToggleImportant(task) },
-                onClick = { onOpenTask(task.id) },
+                onRestore = { onRestore(task) },
+                onPermanentDelete = { onPermanentDelete(task) },
+                onClick = {
+                    if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
+                },
             )
         }
     }
@@ -376,8 +766,11 @@ private fun TaskListContent(
 @Composable
 private fun TaskRow(
     task: TaskEntity,
+    inTrash: Boolean,
     onToggleComplete: () -> Unit,
     onToggleImportant: () -> Unit,
+    onRestore: () -> Unit,
+    onPermanentDelete: () -> Unit,
     onClick: () -> Unit,
 ) {
     Card(
@@ -390,21 +783,32 @@ private fun TaskRow(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onToggleComplete, modifier = Modifier.size(28.dp)) {
-                if (task.completed) {
-                    Icon(
-                        Icons.Outlined.CheckCircle,
-                        contentDescription = "已完成",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                } else {
-                    Icon(
-                        Icons.Outlined.Circle,
-                        contentDescription = "未完成",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
+            if (inTrash) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .size(20.dp),
+                )
+            } else {
+                IconButton(onClick = onToggleComplete, modifier = Modifier.size(30.dp)) {
+                    if (task.completed) {
+                        Icon(
+                            Icons.Outlined.CheckCircle,
+                            contentDescription = "已完成",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Icon(
+                            Icons.Outlined.Circle,
+                            contentDescription = "未完成",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -415,7 +819,8 @@ private fun TaskRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textDecoration = if (task.completed) TextDecoration.LineThrough else null,
-                    color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurface,
                 )
                 val chips = buildTaskChips(task)
                 if (chips.isNotEmpty()) {
@@ -431,7 +836,12 @@ private fun TaskRow(
                     }
                 }
             }
-            if (task.important) {
+            if (inTrash) {
+                TextButton(onClick = onRestore) { Text("恢复") }
+                TextButton(onClick = onPermanentDelete) {
+                    Text("彻底删除", color = MaterialTheme.colorScheme.error)
+                }
+            } else if (task.important) {
                 Text("★", color = MaterialTheme.colorScheme.secondary)
             }
         }
@@ -459,29 +869,44 @@ private fun buildTaskChips(task: TaskEntity): List<Pair<String, Color>> {
     return chips
 }
 
-/* ---------------- 新建任务对话框 ---------------- */
+/* ---------------- 新建任务对话框（支持智能语法） ---------------- */
 
 @Composable
 private fun AddTaskDialog(
     initialListId: String?,
     lists: List<ListEntity>,
+    smartCreate: (String) -> Unit,
+    plainCreate: (String, String?) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (String, String?) -> Unit,
 ) {
-    var title by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf("") }
     var listId by remember { mutableStateOf(initialListId) }
+    val hasSyntax = remember(input) {
+        Regex("[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|\\d+\\s*[点:：]")
+            .containsMatchIn(input)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("添加任务") },
         text = {
             Column {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
+                    value = input,
+                    onValueChange = { input = it },
                     label = { Text("任务标题") },
-                    singleLine = true,
+                    placeholder = { Text("如：明天下午3点开会 #工作 !") },
+                    singleLine = false,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (hasSyntax) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "✨ 检测到智能语法，将自动识别日期/提醒/重复/清单/星标",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 if (lists.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text("所属清单", style = MaterialTheme.typography.labelMedium)
@@ -496,7 +921,7 @@ private fun AddTaskDialog(
                                     .padding(vertical = 4.dp),
                             ) {
                                 Checkbox(checked = listId == list.id, onCheckedChange = { listId = list.id })
-                                Text(list.name)
+                                Text("${list.icon ?: "📄"} ${list.name}")
                             }
                         }
                     }
@@ -505,8 +930,17 @@ private fun AddTaskDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(title, listId) },
-                enabled = title.isNotBlank(),
+                onClick = {
+                    if (input.isNotBlank()) {
+                        if (hasSyntax) {
+                            smartCreate(input)
+                        } else {
+                            plainCreate(input.trim(), listId)
+                        }
+                    }
+                    onDismiss()
+                },
+                enabled = input.isNotBlank(),
             ) { Text("添加") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },

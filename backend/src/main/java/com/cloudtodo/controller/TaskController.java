@@ -30,23 +30,40 @@ public class TaskController {
     /**
      * 任务查询。
      *
-     * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成
+     * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成, trash=回收站
      * @param listId    指定清单（优先于 view）
      * @param q         标题关键字搜索
      * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
+     * @param sort      smart(默认) | due | importance | alpha | created | manual
      */
     @GetMapping
     public List<TaskDto> list(@RequestParam(required = false) String view,
                               @RequestParam(required = false) String listId,
                               @RequestParam(required = false) String q,
-                              @RequestParam(required = false) Boolean completed) {
+                              @RequestParam(required = false) Boolean completed,
+                              @RequestParam(required = false) String sort) {
+        if ("trash".equalsIgnoreCase(view)) {
+            return taskService.listTrash();
+        }
         boolean importantOnly = "important".equalsIgnoreCase(view);
         boolean myDayOnly = "myday".equalsIgnoreCase(view) || "my-day".equalsIgnoreCase(view);
         boolean plannedOnly = "planned".equalsIgnoreCase(view);
         Boolean completedFilter = completed != null
                 ? completed
                 : ("completed".equalsIgnoreCase(view) ? Boolean.TRUE : Boolean.FALSE);
-        return taskService.findForView(listId, importantOnly, myDayOnly, plannedOnly, completedFilter, q);
+        return taskService.findForView(listId, importantOnly, myDayOnly, plannedOnly, completedFilter, q, sort);
+    }
+
+    /** 快速添加智能语法解析："明天下午3点开会 #工作 !" */
+    @PostMapping("/parse-smart")
+    public com.cloudtodo.util.SmartParseUtil.ParsedTask parseSmart(@RequestBody java.util.Map<String, String> body) {
+        return taskService.parseSmart(body.getOrDefault("text", ""));
+    }
+
+    /** 我的一天“建议”任务（未加入我的一天，但重要或截止已到） */
+    @GetMapping("/suggestions")
+    public List<TaskDto> suggestions() {
+        return taskService.suggestions();
     }
 
     @PostMapping
@@ -79,6 +96,18 @@ public class TaskController {
     @PostMapping("/{id}/reopen")
     public TaskDto reopen(@PathVariable String id) {
         return taskService.reopen(id);
+    }
+
+    /** 从回收站恢复任务 */
+    @PostMapping("/{id}/restore")
+    public TaskDto restore(@PathVariable String id) {
+        return taskService.restore(id);
+    }
+
+    /** 彻底删除任务（不可恢复） */
+    @DeleteMapping("/{id}/permanent")
+    public void deletePermanent(@PathVariable String id) throws java.io.IOException {
+        taskService.deletePermanent(id);
     }
 
     /** 加入我的一天（默认今天，可用 date 参数指定） */
