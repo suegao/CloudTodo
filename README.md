@@ -60,7 +60,10 @@ CloudTodo/
 │       ├── reminder/               # 任务提醒（AlarmManager + 通知）
 │       ├── sync/                   # WorkManager 同步
 │       └── ui/                     # Compose 界面
-└── docs/API.md                     # API 文档
+└── docs/
+    ├── API.md                     # API 文档
+    ├── 竞品对比-Microsoft-ToDo.md  # 与微软 To Do 差异分析（含路线图）
+    └── 竞品对比-滴答清单.md        # 与滴答清单差异分析（含路线图）
 ```
 
 ## 快速开始
