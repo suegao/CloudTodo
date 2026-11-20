@@ -66,6 +66,11 @@ public class LocalStorageService implements StorageService {
         return null;
     }
 
+    @Override
+    public String describe() {
+        return "本地磁盘（root=" + root + "）";
+    }
+
     /** 解析并校验 key，防止路径穿越 */
     private Path resolve(String key) {
         if (!StringUtils.hasText(key) || key.contains("..")) {

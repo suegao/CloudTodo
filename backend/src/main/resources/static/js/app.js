@@ -40,7 +40,7 @@ const els = {
   smartNav: $('smart-nav'), folderNav: $('folder-nav'),
   btnNewList: $('btn-new-list'), btnNewFolder: $('btn-new-folder'),
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
-  storageBadge: $('storage-badge'), userName: $('user-name'), btnLogout: $('btn-logout'),
+  userName: $('user-name'), btnLogout: $('btn-logout'),
   settingDarkMode: null, // 已移除（主题改为右上角图标切换）
   btnTheme: $('btn-theme'),
   btnEnableNotify: $('btn-enable-notify'),
@@ -1151,11 +1151,6 @@ async function initApp() {
   try {
     state.user = await api('/api/auth/me');
   } catch (e) { return; }
-  try {
-    const info = await api('/api/system/storage-info');
-    state.storageType = info.storageType;
-    els.storageBadge.textContent = '存储: ' + (info.storageType === 'MINIO' ? 'MinIO 对象存储' : '本地磁盘');
-  } catch (e) { /* ignore */ }
   await syncNow(true, true); // 首次加载全量同步
 }
 

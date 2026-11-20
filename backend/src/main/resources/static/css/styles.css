@@ -327,16 +327,6 @@ input[type="checkbox"]:checked::after {
 .sync-dot.offline { background: var(--danger); }
 @keyframes pulse { 50% { opacity: .25; } }
 .sync-status .icon-btn { margin-left: auto; font-size: 14px; padding: 4px 7px; }
-.storage-badge {
-  margin-top: 10px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--primary-dark);
-  background: var(--primary-light);
-  border-radius: 999px;
-  padding: 3px 11px;
-  display: inline-block;
-}
 .user-box { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 8px; }
 .user-name {
   font-size: 13px;

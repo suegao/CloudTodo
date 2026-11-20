@@ -24,10 +24,12 @@ public class MinioStorageService implements StorageService {
 
     private final MinioClient client;
     private final String bucket;
+    private final String endpoint;
 
     public MinioStorageService(MinioClient client, StorageProperties properties) {
         this.client = client;
         this.bucket = properties.getMinio().getBucket();
+        this.endpoint = properties.getMinio().getEndpoint();
         try {
             ensureBucket();
         } catch (Exception e) {
@@ -114,5 +116,10 @@ public class MinioStorageService implements StorageService {
         } catch (Exception e) {
             throw new Exception("生成 MinIO 预签名 URL 失败: " + key, e);
         }
+    }
+
+    @Override
+    public String describe() {
+        return "MinIO 对象存储（endpoint=" + endpoint + ", bucket=" + bucket + "）";
     }
 }

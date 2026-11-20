@@ -30,4 +30,7 @@ public interface StorageService {
      * MinIO 返回预签名 URL（有效期 7 天）。
      */
     String createDownloadUrl(String key, String contentType, String downloadName) throws Exception;
+
+    /** 人类可读的存储模式描述（用于启动日志） */
+    String describe();
 }
