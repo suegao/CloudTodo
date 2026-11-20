@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CloudTodo - 云端待办</title>
-  <link rel="stylesheet" href="/css/styles.css?v=6">
+  <link rel="stylesheet" href="/css/styles.css?v=7">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
 </head>
 <body>
@@ -70,14 +70,6 @@
       </div>
       <div class="sidebar-footer">
         <div class="settings-row">
-          <label class="setting-line" title="开启后，在任何视图新建的任务都会默认加入“我的一天”">
-            <input type="checkbox" id="setting-default-myday">
-            <span>默认加入我的一天</span>
-          </label>
-          <label class="setting-line" title="切换深色主题">
-            <input type="checkbox" id="setting-dark-mode">
-            <span>🌙 深色模式</span>
-          </label>
           <button id="btn-enable-notify" class="setting-line setting-btn hidden" type="button" title="开启浏览器任务提醒通知">
             <span>🔔</span><span>开启任务提醒通知</span>
           </button>
@@ -103,6 +95,7 @@
           <div id="view-subtitle" class="view-subtitle"></div>
         </div>
         <div class="main-header-actions">
+          <button id="btn-theme" class="icon-btn theme-toggle" type="button" title="主题">🌓</button>
           <div class="sort-box" id="sort-box">
             <button id="btn-sort" class="btn btn-text" type="button" title="排序方式">排序 ▾</button>
             <div id="sort-menu" class="dropdown-menu hidden">
@@ -303,6 +296,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/js/app.js?v=6"></script>
+  <script src="/js/emoji-data.js?v=1"></script>
+  <script src="/js/app.js?v=7"></script>
 </body>
 </html>

@@ -229,7 +229,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createTask(title: String, listId: String? = null) {
         if (title.isBlank()) return
-        viewModelScope.launch { repo.createTask(title, listId) }
+        viewModelScope.launch {
+            // 仅在我的一天视图下创建时自动加入我的一天；其他视图需手动勾选
+            val myDay = if (_filter.value.filter == TaskFilter.MY_DAY) DateUtils.today() else null
+            repo.createTask(title, listId, myDay)
+        }
     }
 
     /** 智能语法创建 */

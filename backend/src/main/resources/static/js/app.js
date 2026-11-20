@@ -23,8 +23,8 @@ const state = {
   lastSync: localStorage.getItem('ct_last_sync') || null,
   storageType: null,
   online: navigator.onLine,
-  defaultMyDay: localStorage.getItem('ct_default_myday') === '1',
-  darkMode: localStorage.getItem('ct_dark') === '1',
+  // 主题模式：auto(跟随系统) | light | dark
+  themeMode: localStorage.getItem('ct_theme') || 'auto',
   sort: localStorage.getItem('ct_sort') || 'smart',
   notifiedReminders: new Set(),  // 已发过浏览器通知的 taskId@reminderAt
 };
@@ -41,7 +41,8 @@ const els = {
   btnNewList: $('btn-new-list'), btnNewFolder: $('btn-new-folder'),
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
   storageBadge: $('storage-badge'), userName: $('user-name'), btnLogout: $('btn-logout'),
-  settingDefaultMyday: $('setting-default-myday'), settingDarkMode: $('setting-dark-mode'),
+  settingDarkMode: null, // 已移除（主题改为右上角图标切换）
+  btnTheme: $('btn-theme'),
   btnEnableNotify: $('btn-enable-notify'),
   viewTitle: $('view-title'), viewSubtitle: $('view-subtitle'),
   btnClearCompleted: $('btn-clear-completed'),
@@ -79,7 +80,11 @@ let listEditColor = '';
 let dragTaskId = null;        // 拖拽中的任务 id
 
 const SORT_LABELS = { smart: '智能', due: '截止日期', importance: '重要性', alpha: '名称', created: '创建时间', manual: '手动' };
-const EMOJIS = ['📋', '💼', '🏠', '🛒', '📚', '💪', '🎯', '✈️', '🎂', '💰', '🔧', '🎵', '❤️', '🌟', '📌', '🕐'];
+const THEME_MODES = [
+  { key: 'auto', icon: '🌓', label: '跟随系统' },
+  { key: 'light', icon: '☀️', label: '浅色' },
+  { key: 'dark', icon: '🌙', label: '深色' },
+];
 const COLORS = ['#2564cf', '#107c10', '#d13438', '#ffb900', '#8764b8', '#00b7c3', '#e86a92', '#7a7574', '#ca5010', '#038387'];
 
 /* ---------------- 工具 ---------------- */
@@ -624,7 +629,7 @@ function taskRequestFrom(t, overrides = {}) {
 }
 
 function shouldDefaultMyDay() {
-  return state.view === 'myday' || state.defaultMyDay;
+  return state.view === 'myday';
 }
 
 /** 智能语法快速创建 */
@@ -897,9 +902,25 @@ function openListModal(listId) {
   setTimeout(() => els.listEditName.focus(), 50);
 }
 
+let emojiCategoryIndex = 0;
+
 function renderEmojiPicker() {
-  els.emojiPicker.innerHTML = EMOJIS.map((e) =>
+  const cats = (typeof EMOJI_CATEGORIES !== 'undefined') ? EMOJI_CATEGORIES : [{ name: '常用', icons: ['📋'] }];
+  if (emojiCategoryIndex >= cats.length) emojiCategoryIndex = 0;
+  const cat = cats[emojiCategoryIndex];
+  const tabs = cats.map((c, i) =>
+    `<button type="button" class="emoji-tab ${i === emojiCategoryIndex ? 'active' : ''}" data-cat="${i}">${c.name}</button>`).join('');
+  const icons = cat.icons.map((e) =>
     `<button type="button" class="emoji-btn ${e === listEditIcon ? 'active' : ''}" data-emoji="${e}">${e}</button>`).join('');
+  els.emojiPicker.innerHTML =
+    `<div class="emoji-tabs">${tabs}</div>
+     <div class="emoji-version">${typeof EMOJI_ICON_VERSION !== 'undefined' ? EMOJI_ICON_VERSION : ''}</div>
+     <div class="emoji-grid">${icons}</div>`;
+  els.emojiPicker.querySelectorAll('[data-cat]').forEach((b) =>
+    b.addEventListener('click', () => {
+      emojiCategoryIndex = parseInt(b.dataset.cat, 10);
+      renderEmojiPicker();
+    }));
   els.emojiPicker.querySelectorAll('[data-emoji]').forEach((b) =>
     b.addEventListener('click', () => {
       listEditIcon = b.dataset.emoji;
@@ -1047,9 +1068,37 @@ function scheduleReminderCheck() {
 }
 
 /* ---------------- 主题 ---------------- */
+function systemPrefersDark() {
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function effectiveDark() {
+  if (state.themeMode === 'auto') return systemPrefersDark();
+  return state.themeMode === 'dark';
+}
+
 function applyTheme() {
-  document.documentElement.setAttribute('data-theme', state.darkMode ? 'dark' : 'light');
-  els.settingDarkMode.checked = state.darkMode;
+  const dark = effectiveDark();
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const mode = THEME_MODES.find((m) => m.key === state.themeMode) || THEME_MODES[0];
+  els.btnTheme.textContent = mode.icon;
+  els.btnTheme.title = `主题：${mode.label}（点击切换：跟随系统 → 浅色 → 深色）`;
+}
+
+function cycleTheme() {
+  const idx = THEME_MODES.findIndex((m) => m.key === state.themeMode);
+  const next = THEME_MODES[(idx + 1) % THEME_MODES.length];
+  state.themeMode = next.key;
+  localStorage.setItem('ct_theme', next.key);
+  applyTheme();
+  toast(`主题已切换为「${next.label}」`);
+}
+
+// 跟随系统时，监听系统主题变化
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (state.themeMode === 'auto') applyTheme();
+  });
 }
 
 /* ---------------- 认证 ---------------- */
@@ -1199,19 +1248,8 @@ function bindEvents() {
     [els.createModal, els.listModal, els.folderModal].forEach((m) => m.classList.add('hidden'));
   });
 
-  // 设置
-  els.settingDefaultMyday.checked = state.defaultMyDay;
-  els.settingDefaultMyday.addEventListener('change', () => {
-    state.defaultMyDay = els.settingDefaultMyday.checked;
-    localStorage.setItem('ct_default_myday', state.defaultMyDay ? '1' : '0');
-    toast(state.defaultMyDay ? '已开启：新任务默认加入我的一天' : '已关闭：新任务不再默认加入我的一天');
-  });
-  els.settingDarkMode.checked = state.darkMode;
-  els.settingDarkMode.addEventListener('change', () => {
-    state.darkMode = els.settingDarkMode.checked;
-    localStorage.setItem('ct_dark', state.darkMode ? '1' : '0');
-    applyTheme();
-  });
+  // 主题切换（右上角图标，三态循环）
+  els.btnTheme.addEventListener('click', cycleTheme);
   els.btnEnableNotify.addEventListener('click', enableNotifications);
 
   // 详情编辑

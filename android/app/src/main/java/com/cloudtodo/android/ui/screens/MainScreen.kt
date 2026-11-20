@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +38,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -552,7 +555,8 @@ private fun ListEditDialog(
     var folderId by remember { mutableStateOf(list.folderId) }
     var color by remember { mutableStateOf(list.color ?: "#2564CF") }
     var icon by remember { mutableStateOf(list.icon ?: "📋") }
-    val icons = listOf("📋", "💼", "🏠", "🛒", "📚", "💪", "🎯", "✈️", "🎂", "💰", "🔧", "🎵")
+    val emojiCategories = com.cloudtodo.android.domain.model.EmojiIcons.categories
+    var emojiCategoryIndex by remember { mutableStateOf(0) }
     val colors = listOf("#2564CF", "#107C10", "#D13438", "#FFB900", "#8764B8", "#00B7C3", "#E86A92", "#7A7574")
 
     AlertDialog(
@@ -592,25 +596,38 @@ private fun ListEditDialog(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("图标", style = MaterialTheme.typography.labelMedium)
+                Text("图标（${com.cloudtodo.android.domain.model.EmojiIcons.VERSION}）", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    icons.take(6).forEach { e ->
-                        TextButton(onClick = { icon = e }) {
-                            Text(
-                                e,
-                                style = if (e == icon) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                            )
-                        }
+                // 分类 chips
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemsIndexed(emojiCategories) { index, cat ->
+                        FilterChip(
+                            selected = emojiCategoryIndex == index,
+                            onClick = { emojiCategoryIndex = index },
+                            label = { Text(cat.name, style = MaterialTheme.typography.labelSmall) },
+                        )
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    icons.drop(6).forEach { e ->
-                        TextButton(onClick = { icon = e }) {
-                            Text(
-                                e,
-                                style = if (e == icon) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                            )
+                Spacer(Modifier.height(6.dp))
+                // 当前分类图标网格
+                val currentIcons = emojiCategories.getOrNull(emojiCategoryIndex)?.icons ?: emptyList()
+                LazyRow(
+                    modifier = Modifier.height(80.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(currentIcons) { e ->
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(
+                                    color = if (e == icon) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                                .clickable { icon = e },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(e, style = MaterialTheme.typography.titleLarge)
                         }
                     }
                 }
