@@ -28,7 +28,7 @@ public class TaskController {
     private final TodoTaskService taskService;
 
     /**
-     * 任务查询。
+     * 任务查询（视图语义见 TodoTaskService.listByView）。
      *
      * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成, trash=回收站
      * @param listId    指定清单（优先于 view）
@@ -42,16 +42,7 @@ public class TaskController {
                               @RequestParam(required = false) String q,
                               @RequestParam(required = false) Boolean completed,
                               @RequestParam(required = false) String sort) {
-        if ("trash".equalsIgnoreCase(view)) {
-            return taskService.listTrash();
-        }
-        boolean importantOnly = "important".equalsIgnoreCase(view);
-        boolean myDayOnly = "myday".equalsIgnoreCase(view) || "my-day".equalsIgnoreCase(view);
-        boolean plannedOnly = "planned".equalsIgnoreCase(view);
-        Boolean completedFilter = completed != null
-                ? completed
-                : ("completed".equalsIgnoreCase(view) ? Boolean.TRUE : Boolean.FALSE);
-        return taskService.findForView(listId, importantOnly, myDayOnly, plannedOnly, completedFilter, q, sort);
+        return taskService.listByView(view, listId, q, completed, sort);
     }
 
     /** 快速添加智能语法解析："明天下午3点开会 #工作 !" */

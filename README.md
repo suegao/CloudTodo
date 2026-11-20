@@ -126,6 +126,22 @@ cd android
 - 同步策略：本地修改先写 Room → WorkManager 触发 push（LWW）→ pull 增量变更；每 15 分钟周期同步。
 - 任务提醒：本地 AlarmManager 到点通知，无需服务端推送。
 
+## MCP 接入（AI Agent）
+
+后端内置 MCP（Model Context Protocol）服务端，AI Agent 可接入并**读取/创建任务、清单、分组，查看任务详情**：
+
+- 端点：`POST http://localhost:8087/mcp`（Streamable HTTP，JSON-RPC 2.0）
+- 鉴权：`Authorization: Bearer <登录 JWT>`（与 Web 端同一套 token）
+- 7 个工具：`list_folders` / `create_folder` / `list_lists` / `create_list` / `list_tasks` / `get_task` / `create_task`
+
+```bash
+# Claude Code 接入示例
+claude mcp add --transport http cloudtodo http://localhost:8087/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+完整工具参数、协议行为与客户端配置见 [docs/MCP.md](docs/MCP.md)。
+
 ## 测试
 
 ```bash

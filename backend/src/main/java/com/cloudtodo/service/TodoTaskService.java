@@ -74,6 +74,30 @@ public class TodoTaskService {
         return enrich(applySort(tasks, sort));
     }
 
+    /**
+     * 按视图名查询任务（Web Controller 与 MCP 工具共用，避免两处视图映射漂移）。
+     *
+     * @param view      myday=我的一天, important=重要, planned=已计划, all=所有,
+     *                  completed=已完成, trash=回收站（回收站忽略 completed/q/sort 之外的过滤）
+     * @param listId    指定清单（优先于 view）
+     * @param q         标题关键字搜索
+     * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
+     * @param sort      smart(默认) | due | importance | alpha | created | manual
+     */
+    @Transactional(readOnly = true)
+    public List<TaskDto> listByView(String view, String listId, String q, Boolean completed, String sort) {
+        if ("trash".equalsIgnoreCase(view)) {
+            return listTrash();
+        }
+        boolean importantOnly = "important".equalsIgnoreCase(view);
+        boolean myDayOnly = "myday".equalsIgnoreCase(view) || "my-day".equalsIgnoreCase(view);
+        boolean plannedOnly = "planned".equalsIgnoreCase(view);
+        Boolean completedFilter = completed != null
+                ? completed
+                : ("completed".equalsIgnoreCase(view) ? Boolean.TRUE : Boolean.FALSE);
+        return findForView(listId, importantOnly, myDayOnly, plannedOnly, completedFilter, q, sort);
+    }
+
     /** 排序选项：smart(默认智能排序) / due / importance / alpha / created / manual */
     private List<TodoTask> applySort(List<TodoTask> tasks, String sort) {
         if (sort == null || sort.isBlank() || "smart".equalsIgnoreCase(sort)) {

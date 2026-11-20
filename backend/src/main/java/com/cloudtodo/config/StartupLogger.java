@@ -28,6 +28,7 @@ public class StartupLogger {
         log.info("Web 端入口: http://localhost:{}", port);
         log.info("H2 控制台: http://localhost:{}/h2-console", port);
         log.info("存储模式查询: GET /api/system/storage-info");
+        log.info("MCP 端点: http://localhost:{}/mcp (Streamable HTTP, Bearer JWT 鉴权)", port);
         log.info("==================================================");
     }
 }
