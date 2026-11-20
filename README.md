@@ -131,13 +131,13 @@ cd android
 后端内置 MCP（Model Context Protocol）服务端，AI Agent 可接入并**读取/创建任务、清单、分组，查看任务详情**：
 
 - 端点：`POST http://localhost:8087/mcp`（Streamable HTTP，JSON-RPC 2.0）
-- 鉴权：`Authorization: Bearer <登录 JWT>`（与 Web 端同一套 token）
+- 鉴权：`Authorization: Bearer <API Key>`（Web 端侧边栏「🔑 API Key 管理」生成，长期有效、可吊销、仅限 MCP；也支持登录 JWT）
 - 7 个工具：`list_folders` / `create_folder` / `list_lists` / `create_list` / `list_tasks` / `get_task` / `create_task`
 
 ```bash
 # Claude Code 接入示例
 claude mcp add --transport http cloudtodo http://localhost:8087/mcp \
-  --header "Authorization: Bearer <token>"
+  --header "Authorization: Bearer ctk_xxx"
 ```
 
 完整工具参数、协议行为与客户端配置见 [docs/MCP.md](docs/MCP.md)。
@@ -158,4 +158,4 @@ cd android && ./gradlew testDebugUnitTest
 - **软删除 + updatedAt 水位线**：删除只打标记，同步时传播到其他设备；增量拉取以服务端返回的 `serverTime` 为水位线。
 - **LWW 冲突处理**：push 时服务端版本更新则拒绝该条并返回 conflicts，客户端随后拉取服务端版本覆盖本地。
 - **重复任务**：仅在服务端完成时生成下一次任务，避免多端重复生成。
-- **安全**：JWT（HS256，默认 30 天）+ BCrypt；接口按用户隔离数据。
+- **安全**：JWT（HS256，默认 30 天）+ BCrypt；另有 MCP 专用 API Key（仅存哈希、可吊销）；接口按用户隔离数据。

@@ -4,21 +4,17 @@ CloudTodo 后端内置 [MCP](https://modelcontextprotocol.io/)（Model Context P
 
 - 协议版本：`2025-06-18`
 - 传输：Streamable HTTP（单一端点，`POST` 收发 JSON-RPC 2.0，响应 `application/json`）
-- 鉴权：复用现有 JWT（与 Web 端登录 token 完全相同）
+- 鉴权：API Key（推荐，Web 端侧边栏生成，长期有效）或登录 JWT（备选）
 - 数据隔离：所有工具按当前登录用户隔离，与 REST API 一致
 
 ## 快速接入
 
-### 1. 拿 token
+### 1. 生成 API Key（推荐）
 
-通过 REST 接口注册/登录获取 JWT（默认 30 天有效）：
+登录 Web 端 → 侧边栏底部「🔑 API Key 管理」→ 填写名称（如 Claude Code）→ 创建并立即复制。
 
-```bash
-curl -s http://localhost:8087/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email":"agent@example.com","password":"pass1234","displayName":"Agent"}'
-# 响应 {"token":"eyJ...","expiresAt":...,"user":{...}}
-```
+- Key 以 `ctk_` 开头，**长期有效、仅限 MCP 端点**，可随时在管理弹窗中吊销（立即生效）
+- 完整 Key 仅创建时展示一次，请立即保存；丢失只能吊销后重建
 
 ### 2. 配置 MCP 客户端
 
@@ -26,17 +22,28 @@ curl -s http://localhost:8087/api/auth/register \
 
 ```bash
 claude mcp add --transport http cloudtodo http://localhost:8087/mcp \
-  --header "Authorization: Bearer <上一步的 token>"
+  --header "Authorization: Bearer ctk_xxx"
 ```
 
-Cherry Studio / Cline 等图形客户端：选择「Streamable HTTP」类型，地址填 `http://<服务器IP>:8087/mcp`，在 Headers 里加 `Authorization: Bearer <token>`。
+Cherry Studio / Cline 等图形客户端：选择「Streamable HTTP」类型，地址填 `http://<服务器IP>:8087/mcp`，在 Headers 里加 `Authorization: Bearer ctk_xxx`（也支持 `X-Api-Key: ctk_xxx`）。
 
-> 端口以服务端实际配置为准（默认 `application.yml` 中为 8087，部分环境为 8080）。
+> 端口以服务端实际配置为准（仓库 `application.yml` 默认为 8080，本文示例沿用部署环境惯用的 8087）。
+
+### 备选：登录 JWT
+
+不用 API Key 时，也可通过 REST 登录换取 JWT（默认 30 天有效，过期需重新登录并更新 header）：
+
+```bash
+curl -s http://localhost:8087/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"agent@example.com","password":"pass1234"}'
+# 响应 {"token":"eyJ...","expiresAt":...,"user":{...}}，用法与 API Key 相同
+```
 
 ### 3. 手工验证（curl 全流程）
 
 ```bash
-TOKEN="<token>"
+TOKEN="<API Key 或 JWT>"
 BASE="http://localhost:8087"
 
 # 1) 握手（保存响应头里的 Mcp-Session-Id）
@@ -108,11 +115,12 @@ curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 
 - 仅读取 + 创建；`update_task`/`complete_task`/`delete_task` 等写操作尚未开放（服务端能力已具备，后续版本按同一模式追加）。
 - 不含附件上传/下载工具（附件仍走 REST 接口）。
-- 不含 OAuth：使用登录 JWT，token 过期后需重新登录并在客户端更新 header。
+- 不含 OAuth：凭据支持 API Key（推荐，无过期）或登录 JWT（30 天过期后需重新登录更新 header）。
 - 会话仅存内存，服务重启后客户端需重新 `initialize`（MCP 客户端会自动处理）。
 
 ## 安全说明
 
-- `/mcp/**` 与 REST API 走同一套 Spring Security + JWT 过滤链，未登录请求在到达 MCP 逻辑前即被拒绝。
-- 会话绑定 userId：即使 session id 泄露，其他用户的 token 也无法使用（返回 404）。
+- `/mcp/**` 与 REST API 走同一套 Spring Security 过滤链，未携带有效凭据的请求在到达 MCP 逻辑前即被拒绝（401）。
+- 凭据两种：API Key（`ctk_` 前缀，**仅限 `/mcp/**`**，用于 REST 接口返回 403）与登录 JWT（全部接口可用）。API Key 服务端只存 SHA-256 哈希，明文仅创建时返回一次，吊销立即生效；生成/管理接口见 [API.md](API.md) 的 `/api/keys` 一节。
+- 会话绑定 userId：即使 session id 泄露，其他用户的凭据也无法使用（返回 404）。
 - 所有工具经 Service 层的 `CurrentUserService` 取当前用户，Agent 只能看到/操作自己的数据。

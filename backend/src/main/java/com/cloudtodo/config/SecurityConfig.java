@@ -75,8 +75,13 @@ public class SecurityConfig {
                         // 静态 Web 端资源
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/css/**", "/js/**",
                                 "/favicon.ico", "/error").permitAll()
-                        .anyRequest().authenticated())
-                .exceptionHandling(eh -> eh.authenticationEntryPoint(this::write401))
+                        // MCP 端点：Web 登录 JWT 或 API Key 均可
+                        .requestMatchers("/mcp/**").hasAnyAuthority(JwtAuthFilter.ROLE_USER, JwtAuthFilter.ROLE_APIKEY)
+                        // 其余接口仅限 Web 登录 JWT（API Key 只开放 MCP）
+                        .anyRequest().hasAuthority(JwtAuthFilter.ROLE_USER))
+                .exceptionHandling(eh -> eh
+                        .authenticationEntryPoint(this::write401)
+                        .accessDeniedHandler(this::write403))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
@@ -89,6 +94,18 @@ public class SecurityConfig {
                 "status", 401,
                 "error", "Unauthorized",
                 "message", "未登录或登录已过期，请重新登录"));
+    }
+
+    /** 已认证但权限不足（如用 API Key 访问 REST 接口） */
+    private void write403(HttpServletRequest request, HttpServletResponse response,
+                          org.springframework.security.access.AccessDeniedException e) throws IOException {
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        objectMapper.writeValue(response.getWriter(), Map.of(
+                "status", 403,
+                "error", "Forbidden",
+                "message", "API Key 仅限 MCP 端点使用，请使用登录凭据访问"));
     }
 
     @Bean

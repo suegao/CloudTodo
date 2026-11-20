@@ -69,6 +69,12 @@ const els = {
   listEditCancel: $('list-edit-cancel'), listEditConfirm: $('list-edit-confirm'),
   folderModal: $('folder-modal'), folderModalTitle: $('folder-modal-title'), folderModalClose: $('folder-modal-close'),
   folderName: $('folder-name'), folderCancel: $('folder-cancel'), folderConfirm: $('folder-confirm'),
+  btnApikeys: $('btn-apikeys'),
+  apikeyModal: $('apikey-modal'), apikeyModalClose: $('apikey-modal-close'),
+  apikeyCreatedBox: $('apikey-created-box'), apikeyCreatedName: $('apikey-created-name'),
+  apikeyCreatedValue: $('apikey-created-value'), btnCopyKey: $('btn-copy-key'),
+  apikeyList: $('apikey-list'), apikeyName: $('apikey-name'),
+  apikeyCancel: $('apikey-cancel'), apikeyCreate: $('apikey-create'),
   toast: $('toast'),
 };
 
@@ -969,6 +975,96 @@ async function confirmFolder() {
   els.folderModal.classList.add('hidden');
 }
 
+/* ---------------- API Key 管理弹窗 ---------------- */
+async function openApikeyModal() {
+  els.apikeyName.value = '';
+  closeApikeyCreatedBox();
+  els.apikeyModal.classList.remove('hidden');
+  await refreshApikeyList();
+  setTimeout(() => els.apikeyName.focus(), 50);
+}
+
+function closeApikeyModal() {
+  els.apikeyModal.classList.add('hidden');
+  closeApikeyCreatedBox();
+}
+
+function closeApikeyCreatedBox() {
+  els.apikeyCreatedBox.classList.add('hidden');
+  els.apikeyCreatedValue.textContent = '';
+}
+
+async function refreshApikeyList() {
+  try {
+    renderApikeyList(await api('/api/keys'));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function renderApikeyList(keys) {
+  if (!keys.length) {
+    els.apikeyList.innerHTML = '<div class="apikey-empty">还没有 API Key，创建一个供 MCP 客户端接入使用。</div>';
+    return;
+  }
+  els.apikeyList.innerHTML = keys.map((k) => `
+    <div class="apikey-item">
+      <div class="apikey-item-main">
+        <div class="apikey-item-name">${escapeHtml(k.name)}</div>
+        <div class="apikey-item-meta">${escapeHtml(k.keyPrefix)}… · 创建于 ${fmtLocalDate(k.createdAt)}${k.lastUsedAt ? ' · 最近使用 ' + fmtLocalDateTime(k.lastUsedAt) : ''}</div>
+      </div>
+      <button class="btn btn-danger-outline" type="button" data-revoke="${escapeHtml(k.id)}">吊销</button>
+    </div>`).join('');
+  els.apikeyList.querySelectorAll('[data-revoke]').forEach((b) =>
+    b.addEventListener('click', () => revokeApiKey(b.dataset.revoke)));
+}
+
+async function createApiKey() {
+  const name = els.apikeyName.value.trim();
+  if (!name) { toast('请填写名称', 'error'); els.apikeyName.focus(); return; }
+  try {
+    const created = await api('/api/keys', { method: 'POST', body: JSON.stringify({ name }) });
+    els.apikeyName.value = '';
+    // 完整 key 仅此一次展示
+    els.apikeyCreatedName.textContent = created.name;
+    els.apikeyCreatedValue.textContent = created.key;
+    els.apikeyCreatedBox.classList.remove('hidden');
+    await refreshApikeyList();
+    toast('Key 已创建，请立即复制保存', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function revokeApiKey(id) {
+  if (!confirm('确定吊销这个 Key？使用它的 MCP 客户端将立即失去访问权限。')) return;
+  try {
+    await api('/api/keys/' + encodeURIComponent(id), { method: 'DELETE' });
+    await refreshApikeyList();
+    toast('已吊销', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function copyApiKey() {
+  const key = els.apikeyCreatedValue.textContent;
+  if (!key) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard api');
+    await navigator.clipboard.writeText(key);
+  } catch (e) {
+    // 回退：选中文本后 execCommand 复制（无剪贴板权限的环境）
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(els.apikeyCreatedValue);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (!document.execCommand('copy')) throw new Error('execCommand 失败');
+      sel.removeAllRanges();
+    } catch (e2) {
+      toast('复制失败，请手动选择复制', 'error');
+      return;
+    }
+  }
+  toast('已复制到剪贴板', 'success');
+}
+
 /* ---------------- 详细创建弹窗 ---------------- */
 function openCreateModal() {
   const lists = [...state.lists.values()].filter((l) => !l.deleted);
@@ -1238,9 +1334,18 @@ function bindEvents() {
   els.folderName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmFolder(); } });
   els.folderModal.addEventListener('click', (e) => { if (e.target === els.folderModal) els.folderModal.classList.add('hidden'); });
 
+  // API Key 管理
+  els.btnApikeys.addEventListener('click', openApikeyModal);
+  els.apikeyModalClose.addEventListener('click', closeApikeyModal);
+  els.apikeyCancel.addEventListener('click', closeApikeyModal);
+  els.apikeyCreate.addEventListener('click', createApiKey);
+  els.apikeyName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createApiKey(); } });
+  els.apikeyModal.addEventListener('click', (e) => { if (e.target === els.apikeyModal) closeApikeyModal(); });
+  els.btnCopyKey.addEventListener('click', copyApiKey);
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    [els.createModal, els.listModal, els.folderModal].forEach((m) => m.classList.add('hidden'));
+    [els.createModal, els.listModal, els.folderModal, els.apikeyModal].forEach((m) => m.classList.add('hidden'));
   });
 
   // 主题切换（右上角图标，三态循环）

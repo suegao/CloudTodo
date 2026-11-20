@@ -8,6 +8,8 @@ Authorization: Bearer <JWT>
 
 JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有效。
 
+> 另有 **API Key**（`ctk_` 前缀，长期有效），可经 `Authorization: Bearer ctk_...` 或 `X-Api-Key` 头携带，但**仅限 MCP 端点 `/mcp/**`**（见下方「API Key」与 [MCP.md](MCP.md)），访问 REST 接口返回 403。
+
 ## 认证
 
 | 方法 | 路径 | 说明 |
@@ -15,6 +17,19 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 | POST | `/api/auth/register` | 注册 `{email, password, displayName}` → `{token, expiresAt, user}` |
 | POST | `/api/auth/login` | 登录 `{email, password}` → `{token, expiresAt, user}` |
 | GET | `/api/auth/me` | 当前用户信息 |
+
+## API Key（MCP 专用凭据）
+
+Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如下。仅登录 JWT 可调用；Key 长期有效、仅限 `/mcp/**`，吊销立即生效。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/keys` | 我的 Key 列表 `[{id, name, keyPrefix, createdAt, lastUsedAt}]`，**不含完整 key** |
+| POST | `/api/keys` | 新建 `{name}`（必填，≤128）→ 201 `{id, name, key, keyPrefix, createdAt}`，完整 `key` **仅此一次返回** |
+| DELETE | `/api/keys/{id}` | 吊销（立即生效）→ 204 |
+
+- 每用户最多 10 个，超出返回 409；吊销他人的 id 返回 404。
+- 服务端只存 SHA-256 哈希，明文不落库；`lastUsedAt` 为最近一次 MCP 认证时间（约 10 分钟节流更新）。
 
 ## 清单
 

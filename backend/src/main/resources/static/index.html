@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CloudTodo - 云端待办</title>
-  <link rel="stylesheet" href="/css/styles.css?v=8">
+  <link rel="stylesheet" href="/css/styles.css?v=9">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
 </head>
 <body>
@@ -72,6 +72,9 @@
         <div class="settings-row">
           <button id="btn-enable-notify" class="setting-line setting-btn hidden" type="button" title="开启浏览器任务提醒通知">
             <span>🔔</span><span>开启任务提醒通知</span>
+          </button>
+          <button id="btn-apikeys" class="setting-line setting-btn" type="button" title="管理 MCP 接入凭据">
+            <span>🔑</span><span>API Key 管理</span>
           </button>
         </div>
         <div class="sync-status" id="sync-status">
@@ -294,8 +297,39 @@
     </div>
   </div>
 
+  <!-- ==================== API Key 管理弹窗（MCP 接入凭据） ==================== -->
+  <div id="apikey-modal" class="modal-mask hidden">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title">API Key 管理</span>
+        <button id="apikey-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="apikey-hint">Key 用于 MCP 客户端接入（如 Claude Code / Cherry Studio），长期有效、可随时吊销。仅能访问 MCP 端点，请妥善保管。</div>
+        <div id="apikey-created-box" class="apikey-created hidden">
+          <div class="apikey-created-title">✅ 已创建「<span id="apikey-created-name"></span>」，完整 Key 仅此一次展示</div>
+          <div class="apikey-value-row">
+            <code id="apikey-created-value" class="apikey-value"></code>
+            <button id="btn-copy-key" class="btn btn-outline" type="button">复制</button>
+          </div>
+          <div class="apikey-usage">MCP 客户端配置 HTTP 头：<code>Authorization: Bearer &lt;Key&gt;</code></div>
+          <div class="apikey-warn">⚠ 关闭弹窗后无法再次查看，请先复制保存。</div>
+        </div>
+        <div id="apikey-list" class="apikey-list"></div>
+        <label class="field-block">
+          <span class="field-label">新建 Key（名称便于辨认用途）</span>
+          <input id="apikey-name" class="text-input" type="text" maxlength="128" placeholder="如：Claude Code / Cherry Studio">
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="apikey-cancel" class="btn btn-outline" type="button">关闭</button>
+        <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
   <script src="/js/emoji-data.js?v=1"></script>
-  <script src="/js/app.js?v=8"></script>
+  <script src="/js/app.js?v=9"></script>
 </body>
 </html>
