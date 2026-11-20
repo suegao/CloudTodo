@@ -81,8 +81,13 @@ class SmartParseUtilTest {
     void repeatRules() {
         SmartParseUtil.ParsedTask p = SmartParseUtil.parse("每天8点吃药", TODAY);
         assertEquals(RepeatType.DAILY.name(), p.repeatType());
-        assertEquals("2026-11-20T08:00", p.reminderAt());
+        // 提醒时间为 08:00；若今天已过则顺延明天（与运行时刻无关）
+        assertTrue(p.reminderAt().endsWith("T08:00"), "reminderAt=" + p.reminderAt());
         assertEquals("吃药", p.title());
+
+        // 固定截止日期的提醒不受运行时刻影响
+        SmartParseUtil.ParsedTask p2 = SmartParseUtil.parse("11月25日 8:00 复查", TODAY);
+        assertEquals("2026-11-25T08:00", p2.reminderAt());
 
         assertEquals(RepeatType.WEEKLY.name(), SmartParseUtil.parse("每周买菜", TODAY).repeatType());
         assertEquals(RepeatType.MONTHLY.name(), SmartParseUtil.parse("每月还信用卡", TODAY).repeatType());
