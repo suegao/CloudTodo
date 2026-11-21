@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<!-- ============================================================
+  CloudTodo Android 端 UI 原型（纯静态 · 零依赖 · 双击即可打开）
+  · 模拟 Kotlin + Compose Material 3 界面，配色对齐 ui/theme/Theme.kt
+  · 页面结构对应 android/.../ui/screens/（登录页 / 主界面 / 任务详情）
+  · 提案功能（真实 App 尚未实现，待确认后编码）：
+      1. 日历视图（月/周，抽屉新增入口）——对齐 Web 端
+      2. 任务起止时间字段（任务时间 / 结束时间）——对齐 Web/后端 dueTime/dueEndTime
+  · 交互全部为纯前端模拟，无任何网络请求；刷新页面即重置
+  详见 docs/prototype/README.md
+============================================================ -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudTodo Android 原型</title>
+  <link rel="stylesheet" href="css/android.css">
+  <link rel="stylesheet" href="css/proto.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
+</head>
+<body>
+  <!-- ======== 原型辅助工具栏（仅原型预览用，非真实 UI） ======== -->
+  <div class="proto-bar">
+    <span class="proto-tag">Android 原型</span>
+    <button id="proto-go-login" type="button">登录页</button>
+    <button id="proto-go-main" type="button">主界面</button>
+    <button id="proto-go-detail" type="button">任务详情</button>
+    <button id="proto-theme" type="button">🌓 深色</button>
+    <button id="proto-reload" type="button">重置数据</button>
+  </div>
+
+  <div class="stage">
+    <div class="phone" id="phone">
+      <!-- 模拟 Android 状态栏（颜色同真实 App statusBarColor = primary） -->
+      <div class="statusbar">
+        <span id="sb-time">9:30</span>
+        <span class="statusbar-icons">
+          <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M2 22h20V2z"/></svg>
+          <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M12 21l9-11.14a15.4 15.4 0 0 0-18 0z"/></svg>
+          <svg viewBox="0 0 24 24" width="20" height="12"><rect x="1" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3.5" y="8.5" width="9" height="7" rx="1" fill="currentColor"/><rect x="20.5" y="10" width="2.5" height="4" rx="1" fill="currentColor"/></svg>
+        </span>
+      </div>
+
+      <!-- ==================== 登录 / 注册（LoginScreen.kt） ==================== -->
+      <section id="screen-login" class="screen">
+        <div class="login-body">
+          <div class="login-logo">✅</div>
+          <div class="login-title">CloudTodo</div>
+          <div class="login-subtitle">跨设备云同步待办 · Web &amp; Android</div>
+
+          <div class="otf">
+            <span class="otf-label">服务器地址</span>
+            <input id="login-baseurl" type="text" placeholder="http://10.0.2.2:8080">
+          </div>
+          <div class="otf">
+            <span class="otf-label">邮箱</span>
+            <input id="login-email" type="email" placeholder="you@example.com">
+          </div>
+          <div class="otf">
+            <span class="otf-label">密码（至少 6 位）</span>
+            <input id="login-password" type="password" placeholder="至少 6 位">
+            <button id="login-eye" class="otf-trailing" type="button" title="显示/隐藏密码"><i data-icon="visibility"></i></button>
+          </div>
+          <div class="otf hidden" id="login-displayname-wrap">
+            <span class="otf-label">昵称</span>
+            <input id="login-displayname" type="text" placeholder="你的昵称">
+          </div>
+
+          <div id="login-error" class="login-error hidden"></div>
+
+          <button id="login-submit" class="btn-filled login-submit" type="button">登 录</button>
+          <button id="login-toggle" class="text-btn login-toggle" type="button">没有账号？去注册</button>
+
+          <div class="login-hint">数据通过账号在多端同步 · 附件支持本地/MinIO 对象存储<br>模拟器访问本机服务用 10.0.2.2，真机用电脑局域网 IP</div>
+        </div>
+      </section>
+
+      <!-- ==================== 主界面（MainScreen.kt） ==================== -->
+      <section id="screen-main" class="screen hidden">
+        <header class="topbar">
+          <button id="btn-menu" class="icon-btn" title="抽屉">☰</button>
+          <div class="topbar-titles">
+            <div id="view-title" class="topbar-title-text">我的一天</div>
+            <div id="view-sync" class="topbar-subtitle">尚未同步</div>
+          </div>
+          <div class="topbar-actions">
+            <button id="btn-search" class="icon-btn" title="搜索"><i data-icon="search"></i></button>
+            <button id="btn-sort" class="icon-btn" title="排序"><i data-icon="sort"></i></button>
+            <button id="btn-sync" class="icon-btn" title="同步"><i data-icon="sync"></i></button>
+            <button id="btn-more" class="icon-btn" title="更多"><i data-icon="more"></i></button>
+          </div>
+        </header>
+
+        <!-- 搜索栏（点搜索图标展开） -->
+        <div id="search-bar" class="search-bar hidden">
+          <div class="otf search-otf">
+            <input id="search-input" type="text" placeholder="搜索任务标题">
+            <button id="btn-search-clear" class="otf-trailing hidden" type="button" title="清空"><i data-icon="clear"></i></button>
+          </div>
+          <label class="check-line search-check"><input type="checkbox" id="search-include"><span>含已完成</span></label>
+          <button id="btn-search-go" class="text-btn" type="button" disabled>搜索</button>
+        </div>
+
+        <div id="main-content" class="main-content"></div>
+
+        <button id="fab" class="fab" type="button"><i data-icon="add"></i>添加任务</button>
+      </section>
+
+      <!-- ==================== 任务详情（TaskDetailScreen.kt） ==================== -->
+      <section id="screen-detail" class="screen hidden">
+        <header class="topbar">
+          <button id="btn-back" class="icon-btn" title="返回"><i data-icon="back"></i></button>
+          <div class="topbar-titles">
+            <div class="topbar-title-text">任务详情</div>
+          </div>
+          <div class="topbar-actions">
+            <button id="btn-star" class="text-btn" type="button">☆ 标星</button>
+          </div>
+        </header>
+        <div id="detail-body" class="detail-body"></div>
+      </section>
+
+      <!-- ==================== 抽屉（ModalDrawerSheet） ==================== -->
+      <div id="drawer-mask" class="drawer-mask hidden"></div>
+      <aside id="drawer" class="drawer">
+        <div class="drawer-header">CloudTodo</div>
+        <nav id="drawer-smart" class="drawer-nav"></nav>
+        <div class="drawer-section">
+          <div class="drawer-section-head">
+            <span>清单</span>
+            <span class="drawer-section-actions">
+              <button id="btn-new-folder" class="icon-btn-sm" title="新建分组">📁＋</button>
+              <button id="btn-new-list" class="icon-btn-sm" title="新建清单"><i data-icon="add"></i></button>
+            </span>
+          </div>
+          <div id="drawer-lists"></div>
+        </div>
+        <div class="drawer-footer">
+          <div id="drawer-storage" class="drawer-storage">存储: 本地磁盘</div>
+          <button id="btn-logout" class="drawer-item" type="button">🚪 退出登录</button>
+        </div>
+      </aside>
+
+      <!-- ==================== 通用弹层（对话框挂载层） ==================== -->
+      <div id="dlg-mask" class="dlg-mask hidden"></div>
+
+      <!-- 添加任务（AddTaskDialog，支持智能语法） -->
+      <div id="dlg-add" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title">添加任务</div>
+        <div class="dlg-body">
+          <div class="otf">
+            <span class="otf-label">任务标题</span>
+            <input id="add-input" type="text" placeholder="如：明天下午3点开会 #工作 !">
+          </div>
+          <div id="add-syntax-hint" class="syntax-hint hidden">✨ 检测到智能语法，将自动识别日期/提醒/重复/清单/星标</div>
+          <div id="add-prefill" class="add-prefill hidden"></div>
+          <div class="dlg-field-label">所属清单</div>
+          <div id="add-lists" class="dlg-radio-list"></div>
+        </div>
+        <div class="dlg-actions">
+          <button class="text-btn" data-dlg-close type="button">取消</button>
+          <button id="add-ok" class="text-btn primary" type="button" disabled>添加</button>
+        </div>
+      </div>
+
+      <!-- 清单编辑 / 新建（ListEditDialog） -->
+      <div id="dlg-list" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title" id="list-dlg-title">新建清单</div>
+        <div class="dlg-body dlg-scroll">
+          <div class="otf">
+            <span class="otf-label">清单名称</span>
+            <input id="list-name" type="text" maxlength="128">
+          </div>
+          <div class="dlg-field-label">所属分组</div>
+          <div id="list-folder-radio" class="dlg-radio-list"></div>
+          <div class="dlg-field-label" id="emoji-version-label">图标</div>
+          <div id="emoji-cats" class="emoji-cats"></div>
+          <div id="emoji-grid" class="emoji-grid"></div>
+          <div class="dlg-field-label">主题色</div>
+          <div id="color-dots" class="color-dots"></div>
+        </div>
+        <div class="dlg-actions space-between">
+          <button id="list-delete" class="text-btn danger hidden" type="button">删除</button>
+          <span class="dlg-actions-right">
+            <button class="text-btn" data-dlg-close type="button">取消</button>
+            <button id="list-ok" class="text-btn primary" type="button" disabled>保存</button>
+          </span>
+        </div>
+      </div>
+
+      <!-- 分组新建 / 重命名 -->
+      <div id="dlg-folder" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title" id="folder-dlg-title">新建分组</div>
+        <div class="dlg-body">
+          <div class="otf">
+            <span class="otf-label">分组名称</span>
+            <input id="folder-name" type="text" maxlength="128" placeholder="如：工作 / 个人">
+          </div>
+        </div>
+        <div class="dlg-actions">
+          <button class="text-btn" data-dlg-close type="button">取消</button>
+          <button id="folder-ok" class="text-btn primary" type="button" disabled>创建</button>
+        </div>
+      </div>
+
+      <!-- 通用确认对话框 -->
+      <div id="dlg-confirm" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title" id="confirm-title">确认</div>
+        <div class="dlg-body"><div id="confirm-text" class="confirm-text"></div></div>
+        <div class="dlg-actions">
+          <button class="text-btn" data-dlg-close type="button">取消</button>
+          <button id="confirm-ok" class="text-btn" type="button">确定</button>
+        </div>
+      </div>
+
+      <!-- 日期选择（Material DatePicker 简化版） -->
+      <div id="dlg-date" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title" id="date-dlg-title">选择日期</div>
+        <div class="dlg-body">
+          <div class="dp-head">
+            <div id="dp-month" class="dp-month">2026年11月</div>
+            <div class="dp-nav">
+              <button id="dp-prev" class="icon-btn-sm" type="button" title="上一月">‹</button>
+              <button id="dp-today" class="text-btn" type="button">今天</button>
+              <button id="dp-next" class="icon-btn-sm" type="button" title="下一月">›</button>
+            </div>
+          </div>
+          <div class="dp-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+          <div id="dp-grid" class="dp-grid"></div>
+        </div>
+        <div class="dlg-actions">
+          <button class="text-btn" data-dlg-close type="button">取消</button>
+          <button id="dp-ok" class="text-btn primary" type="button">确定</button>
+        </div>
+      </div>
+
+      <!-- 时间选择（Material TimePicker 简化版，24 小时制） -->
+      <div id="dlg-time" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title" id="time-dlg-title">选择时间</div>
+        <div class="dlg-body">
+          <div id="time-preview" class="time-preview">09:00</div>
+          <div class="tp-label">时</div>
+          <div id="tp-hours" class="tp-grid"></div>
+          <div class="tp-label">分</div>
+          <div id="tp-minutes" class="tp-grid"></div>
+        </div>
+        <div class="dlg-actions">
+          <button class="text-btn" data-dlg-close type="button">取消</button>
+          <button id="tp-ok" class="text-btn primary" type="button">确定</button>
+        </div>
+      </div>
+
+      <!-- 下拉菜单挂载层（排序 / 更多 / 清单选择 / 重复） -->
+      <div id="menu-layer"></div>
+
+      <!-- Snackbar -->
+      <div id="snackbar" class="snackbar hidden"></div>
+
+      <!-- 模拟 Android 手势导航条 -->
+      <div class="gesture-bar"></div>
+    </div>
+  </div>
+
+  <!-- 隐藏的文件选择（附件上传模拟：仅取本地文件名/大小展示） -->
+  <input id="file-input" type="file" hidden>
+
+  <script src="js/emoji-data.js"></script>
+  <script src="js/mock-data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
