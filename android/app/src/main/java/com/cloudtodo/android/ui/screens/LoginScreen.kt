@@ -75,7 +75,7 @@ fun LoginScreen(
             value = state.baseUrl,
             onValueChange = viewModel::onBaseUrlChange,
             label = { Text("服务器地址") },
-            placeholder = { Text("http://10.0.2.2:8080") },
+            placeholder = { Text("https://todo.codesue.dev/") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -156,8 +156,8 @@ fun LoginScreen(
 
         Spacer(Modifier.height(24.dp))
         Text(
-            "数据通过账号在多端同步 · 附件支持本地/MinIO 对象存储\n" +
-                "模拟器访问本机服务用 10.0.2.2，真机用电脑局域网 IP",
+            "云端部署直接填 https:// 开头的地址（http 会被重定向导致登录失败）\n" +
+                "本地开发：模拟器访问本机用 http://10.0.2.2:8080，真机用电脑局域网 IP",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

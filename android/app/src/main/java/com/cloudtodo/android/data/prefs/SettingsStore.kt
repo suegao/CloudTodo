@@ -18,8 +18,8 @@ private val Application.settingsDataStore: DataStore<Preferences> by preferences
 class SettingsStore(private val application: Application) {
 
     companion object {
-        /** 默认服务器地址（Android 模拟器访问本机）；真机改为电脑局域网 IP */
-        const val DEFAULT_BASE_URL = "http://10.0.2.2:8080/"
+        /** 默认服务器地址：云端部署（必须 https:// 开头——http 会被服务端 301 重定向导致 POST 降级为 GET 而报 405） */
+        const val DEFAULT_BASE_URL = "https://todo.codesue.dev/"
 
         private val KEY_BASE_URL = stringPreferencesKey("base_url")
         private val KEY_TOKEN = stringPreferencesKey("token")

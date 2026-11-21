@@ -704,9 +704,14 @@ class TodoRepository(
     /** 提取服务端错误 message，网络异常按原因给可行动的文案 */
     private fun errorMessage(e: Throwable): String = when (e) {
         is HttpException -> {
-            val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
-            runCatching { jsonLenient.decodeFromString<ApiErrorDto>(body ?: "").message }
-                .getOrNull() ?: "请求失败（${e.code()}）"
+            // 405 多为 http:// 地址被 301 重定向后 POST 降级为 GET 所致
+            if (e.code() == 405) {
+                "服务器拒绝了该请求方法：请把服务器地址改为 https:// 开头（http 会被重定向）"
+            } else {
+                val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+                runCatching { jsonLenient.decodeFromString<ApiErrorDto>(body ?: "").message }
+                    .getOrNull() ?: "请求失败（${e.code()}）"
+            }
         }
         is java.net.UnknownHostException -> "无法解析服务器地址（检查地址拼写与本机网络）"
         is java.net.ConnectException -> "无法连接服务器（后端未启动，或地址/端口不对）"
