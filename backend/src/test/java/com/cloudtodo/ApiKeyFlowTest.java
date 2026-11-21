@@ -1,8 +1,10 @@
 package com.cloudtodo;
 
+import com.cloudtodo.repository.ApiKeyRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -18,10 +20,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * API Key 集成测试：生成（完整 key 仅一次）/ 列表 / 吊销 / MCP 认证全流程 /
+ * API Key 集成测试：生成（完整 key 仅一次）/ 列表 / 吊销（软删除）/ MCP 认证全流程 /
  * REST 端点拒绝（仅限 MCP 边界）/ 用户隔离 / 数量上限。
  */
 class ApiKeyFlowTest extends ApiTestBase {
+
+    @Autowired
+    private ApiKeyRepository apiKeyRepository;
 
     private static final String INIT_BODY = """
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -165,6 +170,13 @@ class ApiKeyFlowTest extends ApiTestBase {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/list\"}"))
                 .andExpect(status().isUnauthorized());
+
+        // 软删除约定：吊销记录保留（deleted=true），列表不再返回
+        com.cloudtodo.entity.ApiKey key = apiKeyRepository.findById(created.id()).orElseThrow();
+        Assertions.assertTrue(key.isDeleted(), "吊销后记录应保留且标记软删除");
+        mockMvc.perform(get("/api/keys").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test

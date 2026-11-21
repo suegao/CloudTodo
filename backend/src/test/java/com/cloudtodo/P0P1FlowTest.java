@@ -1,7 +1,11 @@
 package com.cloudtodo;
 
+import com.cloudtodo.entity.TodoTask;
+import com.cloudtodo.repository.TaskStepRepository;
+import com.cloudtodo.repository.TodoTaskRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -12,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,6 +27,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 class P0P1FlowTest extends ApiTestBase {
+
+    @Autowired
+    private TodoTaskRepository taskRepository;
+    @Autowired
+    private TaskStepRepository stepRepository;
 
     private String token;
 
@@ -94,7 +104,7 @@ class P0P1FlowTest extends ApiTestBase {
     }
 
     @Test
-    void permanentDeleteRemovesSteps() throws Exception {
+    void permanentDeleteKeepsRecordsMarkedPurged() throws Exception {
         String taskId = createTask(token, Map.of("title", "带步骤删除", "steps", java.util.List.of(Map.of("title", "步骤A"))));
         mockMvc.perform(delete("/api/tasks/" + taskId).header("Authorization", auth()))
                 .andExpect(status().isOk());
@@ -103,6 +113,13 @@ class P0P1FlowTest extends ApiTestBase {
         // 恢复已不可能
         mockMvc.perform(post("/api/tasks/" + taskId + "/restore").header("Authorization", auth()))
                 .andExpect(status().isNotFound());
+
+        // 全局软删除约定：彻底清除后记录仍保留（deleted=true + purged=true），步骤记录同样保留
+        TodoTask task = taskRepository.findById(taskId).orElseThrow();
+        assertTrue(task.isDeleted() && task.isPurged(), "任务应标记为已软删除且已彻底清除");
+        assertTrue(stepRepository.findByTaskId(taskId).stream()
+                        .allMatch(s -> s.isDeleted() && !s.getTitle().isEmpty()),
+                "步骤记录应保留且标记软删除");
     }
 
     /* ---------- P1-5/6 分组 + 颜色图标 ---------- */

@@ -36,7 +36,11 @@ abstract class ApiTestBase {
 
     /** 注册新用户并返回 token */
     protected String registerAndLogin() throws Exception {
-        String email = randomEmail();
+        return registerAndLogin(randomEmail());
+    }
+
+    /** 注册指定邮箱的新用户并返回 token（需断言按邮箱查库时使用） */
+    protected String registerAndLogin(String email) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(

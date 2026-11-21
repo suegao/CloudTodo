@@ -52,7 +52,7 @@ public class ApiKeyService {
             throw new BadRequestException("名称不能为空");
         }
         User user = currentUserService.get();
-        if (apiKeyRepository.countByUser(user) >= MAX_KEYS_PER_USER) {
+        if (apiKeyRepository.countByUserAndDeletedFalse(user) >= MAX_KEYS_PER_USER) {
             throw new ConflictException("API Key 数量已达上限（" + MAX_KEYS_PER_USER + " 个），请先吊销不再使用的 Key");
         }
         String rawKey = KEY_PREFIX + generateRaw();
@@ -68,17 +68,19 @@ public class ApiKeyService {
     @Transactional(readOnly = true)
     public List<ApiKeyDto> list() {
         User user = currentUserService.get();
-        return apiKeyRepository.findByUserOrderByCreatedAtDesc(user).stream()
+        return apiKeyRepository.findByUserAndDeletedFalseOrderByCreatedAtDesc(user).stream()
                 .map(k -> new ApiKeyDto(k.getId(), k.getName(), k.getKeyPrefix(), k.getCreatedAt(), k.getLastUsedAt()))
                 .toList();
     }
 
+    /** 吊销（软删除）：Key 立即失效，记录保留 */
     @Transactional
     public void revoke(String id) {
         User user = currentUserService.get();
         ApiKey key = apiKeyRepository.findByIdAndUser(id, user)
                 .orElseThrow(() -> new NotFoundException("API Key 不存在"));
-        apiKeyRepository.delete(key);
+        key.setDeleted(true);
+        apiKeyRepository.save(key);
     }
 
     /**
@@ -87,7 +89,7 @@ public class ApiKeyService {
      */
     @Transactional
     public Optional<ApiKey> authenticate(String rawKey) {
-        Optional<ApiKey> found = apiKeyRepository.findByKeyHash(sha256Hex(rawKey));
+        Optional<ApiKey> found = apiKeyRepository.findByKeyHashAndDeletedFalse(sha256Hex(rawKey));
         if (found.isEmpty()) {
             return found;
         }

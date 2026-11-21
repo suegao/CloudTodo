@@ -26,9 +26,9 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 |---|---|---|
 | GET | `/api/keys` | 我的 Key 列表 `[{id, name, keyPrefix, createdAt, lastUsedAt}]`，**不含完整 key** |
 | POST | `/api/keys` | 新建 `{name}`（必填，≤128）→ 201 `{id, name, key, keyPrefix, createdAt}`，完整 `key` **仅此一次返回** |
-| DELETE | `/api/keys/{id}` | 吊销（立即生效）→ 204 |
+| DELETE | `/api/keys/{id}` | 吊销（软删除，立即生效，记录保留）→ 204 |
 
-- 每用户最多 10 个，超出返回 409；吊销他人的 id 返回 404。
+- 每用户最多 10 个有效 Key（不含已吊销），超出返回 409；吊销他人的 id 返回 404。
 - 服务端只存 SHA-256 哈希，明文不落库；`lastUsedAt` 为最近一次 MCP 认证时间（约 10 分钟节流更新）。
 
 ## 清单
@@ -61,7 +61,7 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | POST | `/api/tasks/{id}/complete` | 完成（重复任务自动生成下一次） |
 | POST | `/api/tasks/{id}/reopen` | 重新打开 |
 | POST | `/api/tasks/{id}/restore` | 从回收站恢复（连同步骤） |
-| DELETE | `/api/tasks/{id}/permanent` | 彻底删除（不可恢复，含附件文件） |
+| DELETE | `/api/tasks/{id}/permanent` | 彻底清除（标记清除：任务/步骤/附件记录软删除保留，附件物理文件删除；任务移出回收站且不可恢复） |
 | POST | `/api/tasks/{id}/my-day?date=` | 加入我的一天（默认今天） |
 | DELETE | `/api/tasks/{id}/my-day` | 移出我的一天 |
 | PUT | `/api/tasks/reorder` | 手动排序 `[id, ...]` |
@@ -162,6 +162,13 @@ POST /api/sync/push
 - 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists 处理）。
 - **LWW**：`updatedAt` 不早于服务端版本才接受；否则该条进入 `conflicts`，客户端重新拉取服务端版本。
 - 返回 `{serverTime, conflicts: [{type, id, reason}]}`。
+- 已彻底清除（purged）的任务：push 未带 `deleted=true` 的上报进入 `conflicts`（reason: 任务已彻底删除），防止其他端复活。
+
+## 数据规范（软删除与审计字段）
+
+- **软删除**：所有表带 `deleted` 标记，删除操作只打标记并经同步传播，数据不物理清除；任务「彻底清除」仅追加 `purged` 标记，附件物理文件随之删除以回收存储。
+- **审计字段**：所有表由服务端自动填充 `createdBy/createdAt/updatedBy/updatedAt`。创建人/修改人为当前登录用户 ID；注册建号等无认证上下文的系统写库默认填 `SYSTEM`。
+- 审计字段**仅落库**：不出现在任何 REST/MCP 响应中，也不接受客户端在同步 push 时提交（同步协议不变）。
 
 ## 错误格式
 

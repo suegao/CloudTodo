@@ -182,6 +182,11 @@ public class SyncService {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "不属于当前用户"));
                     continue;
                 }
+                if (t.isPurged() && !u.deleted()) {
+                    // 已彻底清除的任务不允许经同步复活
+                    conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "任务已彻底删除"));
+                    continue;
+                }
                 if (losesLww(u.updatedAt(), t.getUpdatedAt())) {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "服务端版本更新"));
                     continue;

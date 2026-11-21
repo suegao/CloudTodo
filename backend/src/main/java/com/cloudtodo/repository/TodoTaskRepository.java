@@ -33,8 +33,8 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
 
     Optional<TodoTask> findByIdAndUserId(String id, String userId);
 
-    /** 回收站：已删除任务 */
-    List<TodoTask> findByUserIdAndDeletedTrueOrderByUpdatedAtDesc(String userId);
+    /** 回收站：已删除且未彻底清除的任务 */
+    List<TodoTask> findByUserIdAndDeletedTrueAndPurgedFalseOrderByUpdatedAtDesc(String userId);
 
     /** 我的一天“建议”：未完成、今天未加入我的一天、且(重要 或 截止日期已到) */
     @Query("""

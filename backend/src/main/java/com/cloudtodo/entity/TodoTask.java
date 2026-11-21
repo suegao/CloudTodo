@@ -4,27 +4,25 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.experimental.SuperBuilder;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.UUID;
+import java.time.LocalTime;
 
 /**
  * 任务（对应微软 To Do 的任务项）。
- * 支持：截止日期、提醒时间、重要(星标)、我的一天、完成状态、重复规则、步骤子清单。
+ * 支持：截止日期、任务起止时间、提醒时间、重要(星标)、我的一天、完成状态、重复规则、步骤子清单。
  */
 @Entity
 @Table(name = "todo_tasks", indexes = {
@@ -36,12 +34,8 @@ import java.util.UUID;
 @Setter
 @NoArgsConstructor(access = lombok.AccessLevel.PROTECTED)
 @AllArgsConstructor
-@Builder
-public class TodoTask {
-
-    @Id
-    @Column(length = 36)
-    private String id;
+@SuperBuilder
+public class TodoTask extends BaseEntity {
 
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
@@ -60,6 +54,12 @@ public class TodoTask {
 
     /** 截止日期（本地日期） */
     private LocalDate dueDate;
+
+    /** 任务开始时间（当天的时刻，可空 = 全天任务；与 dueEndTime 构成时间区间） */
+    private LocalTime dueTime;
+
+    /** 任务结束时间（可空 = 无时长，仅起始时刻） */
+    private LocalTime dueEndTime;
 
     /** 提醒时间（本地日期时间） */
     private LocalDateTime reminderAt;
@@ -87,37 +87,17 @@ public class TodoTask {
     /** 手动排序权重 */
     private Double sortOrder;
 
+    /** 已彻底清除标记：回收站「彻底删除」后置位，数据保留但不再出现在回收站、不可恢复 */
     @Column(nullable = false)
-    private boolean deleted;
-
-    @Column(nullable = false, updatable = false)
-    private Instant createdAt;
-
-    @Column(nullable = false)
-    private Instant updatedAt;
+    private boolean purged;
 
     @PrePersist
-    void prePersist() {
-        if (id == null) {
-            id = UUID.randomUUID().toString();
-        }
-        Instant now = Instant.now();
-        if (createdAt == null) {
-            createdAt = now;
-        }
-        if (updatedAt == null) {
-            updatedAt = now;
-        }
+    void prePersistDefaults() {
         if (repeatType == null) {
             repeatType = RepeatType.NONE;
         }
         if (repeatInterval <= 0) {
             repeatInterval = 1;
         }
-    }
-
-    @PreUpdate
-    void preUpdate() {
-        updatedAt = Instant.now();
     }
 }

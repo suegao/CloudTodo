@@ -103,18 +103,19 @@ public class AttachmentService {
         return storageService;
     }
 
-    /** 彻底删除任务的全部附件（记录 + 物理文件） */
+    /** 彻底清除任务的附件：记录软删除保留（不可再下载），物理文件删除以回收存储 */
     @Transactional
-    public void hardDeleteForTask(String taskId) {
+    public void purgeForTask(String taskId) {
         List<Attachment> list = attachmentRepository.findByTaskId(taskId);
         for (Attachment a : list) {
+            a.setDeleted(true);
             try {
                 storageService.delete(a.getStorageKey());
             } catch (Exception e) {
-                // 物理文件删除失败不阻塞记录删除
+                // 物理文件删除失败不影响记录清除标记
             }
         }
-        attachmentRepository.deleteAll(list);
+        attachmentRepository.saveAll(list);
     }
 
     /** MinIO 模式下生成预签名下载地址 */

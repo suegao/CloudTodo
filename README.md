@@ -54,7 +54,7 @@ CloudTodo/
 │       │   ├── application.yml     # 默认配置（H2 + 本地存储）
 │       │   ├── application-mysql.yml
 │       │   └── static/             # Web 端 SPA（index.html / css / js）
-│       └── test/java/com/cloudtodo/  # 48 个单元/集成测试
+│       └── test/java/com/cloudtodo/  # 105 个单元/集成测试
 ├── android/                        # Android 端（Kotlin + Compose）
 │   ├── settings.gradle.kts / build.gradle.kts / gradle.properties
 │   └── app/src/main/java/com/cloudtodo/android/
@@ -145,7 +145,7 @@ claude mcp add --transport http cloudtodo http://localhost:8087/mcp \
 ## 测试
 
 ```bash
-# 后端：48 个测试（单元 + MockMvc 集成）
+# 后端：105 个测试（单元 + MockMvc 集成）
 cd backend && mvn test
 
 # Android：JVM 单元测试（日期/重复规则/DTO 映射等）
@@ -155,7 +155,8 @@ cd android && ./gradlew testDebugUnitTest
 ## 设计说明
 
 - **客户端生成 UUID 主键**：离线创建的数据带上本地 id，联网后按 id upsert，避免 id 冲突。
-- **软删除 + updatedAt 水位线**：删除只打标记，同步时传播到其他设备；增量拉取以服务端返回的 `serverTime` 为水位线。
+- **软删除 + updatedAt 水位线**：所有表带 `deleted` 标记，删除只打标记、同步时传播到其他设备；增量拉取以服务端返回的 `serverTime` 为水位线。任务「彻底清除」仅追加 purged 标记（记录保留、不可恢复）。
+- **审计字段**：所有表由服务端自动填充 `createdBy/createdAt/updatedBy/updatedAt`（JPA Auditing），创建人/修改人取当前登录用户 ID，系统写库默认 `SYSTEM`；字段仅落库、不在响应中返回。
 - **LWW 冲突处理**：push 时服务端版本更新则拒绝该条并返回 conflicts，客户端随后拉取服务端版本覆盖本地。
 - **重复任务**：仅在服务端完成时生成下一次任务，避免多端重复生成。
 - **安全**：JWT（HS256，默认 30 天）+ BCrypt；另有 MCP 专用 API Key（仅存哈希、可吊销）；接口按用户隔离数据。

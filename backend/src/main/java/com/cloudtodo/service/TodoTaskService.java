@@ -125,7 +125,7 @@ public class TodoTaskService {
     @Transactional(readOnly = true)
     public List<TaskDto> listTrash() {
         User user = currentUserService.get();
-        return enrich(taskRepository.findByUserIdAndDeletedTrueOrderByUpdatedAtDesc(user.getId()));
+        return enrich(taskRepository.findByUserIdAndDeletedTrueAndPurgedFalseOrderByUpdatedAtDesc(user.getId()));
     }
 
     /** 我的一天“建议”任务 */
@@ -135,11 +135,12 @@ public class TodoTaskService {
         return enrich(taskRepository.findSuggestions(user.getId(), LocalDate.now()));
     }
 
-    /** 从回收站恢复（连同其步骤一起恢复） */
+    /** 从回收站恢复（连同其步骤一起恢复）；已彻底清除的任务不可恢复 */
     @Transactional
     public TaskDto restore(String id) {
         User user = currentUserService.get();
         TodoTask task = taskRepository.findByIdAndUserId(id, user.getId())
+                .filter(t -> !t.isPurged())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
         task.setDeleted(false);
         task = taskRepository.save(task);
@@ -152,15 +153,20 @@ public class TodoTaskService {
         return mapper.toDto(task, stepsOf(task.getId()), attachmentCount(task.getId()));
     }
 
-    /** 彻底删除（任务、步骤、附件记录及物理文件） */
+    /** 彻底清除（标记清除：任务/步骤/附件记录软删除保留，附件物理文件删除；任务不再出现在回收站且不可恢复） */
     @Transactional
     public void deletePermanent(String id) throws IOException {
         User user = currentUserService.get();
         TodoTask task = taskRepository.findByIdAndUserId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
-        attachmentService.hardDeleteForTask(task.getId());
-        stepRepository.deleteAll(stepRepository.findByTaskId(task.getId()));
-        taskRepository.delete(task);
+        attachmentService.purgeForTask(task.getId());
+        for (TaskStep s : stepRepository.findByTaskId(task.getId())) {
+            s.setDeleted(true);
+            stepRepository.save(s);
+        }
+        task.setDeleted(true);
+        task.setPurged(true);
+        taskRepository.save(task);
     }
 
     // ==================== 创建 / 更新 ====================

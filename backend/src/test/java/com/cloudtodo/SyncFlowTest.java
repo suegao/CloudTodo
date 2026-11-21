@@ -1,6 +1,10 @@
 package com.cloudtodo;
 
+import com.cloudtodo.entity.BaseEntity;
+import com.cloudtodo.entity.TodoTask;
+import com.cloudtodo.repository.TodoTaskRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -10,17 +14,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 多端同步测试：全量拉取、增量拉取、LWW 冲突、删除传播。
+ * 多端同步测试：全量拉取、增量拉取、LWW 冲突、删除传播、审计填充、已清除任务防复活。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 class SyncFlowTest extends ApiTestBase {
+
+    @Autowired
+    private TodoTaskRepository taskRepository;
+    @Autowired
+    private com.cloudtodo.repository.UserRepository userRepository;
 
     private String auth() throws Exception {
         return "Bearer " + registerAndLogin();
@@ -72,7 +85,7 @@ class SyncFlowTest extends ApiTestBase {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @Test
@@ -178,5 +191,48 @@ class SyncFlowTest extends ApiTestBase {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"lists\":[],\"tasks\":[],\"steps\":[]}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pushFillsCreatedByWithCurrentUser() throws Exception {
+        String email = randomEmail();
+        String auth = "Bearer " + registerAndLogin(email);
+        Instant now = Instant.now();
+        String listId = UUID.randomUUID().toString();
+        String taskId = UUID.randomUUID().toString();
+
+        push(auth, Map.of(
+                "lists", List.of(listUpsert(listId, "审计清单", false, now)),
+                "tasks", List.of(taskUpsert(taskId, listId, "审计任务", false, now)),
+                "steps", List.of()));
+
+        // push upsert 的新实体：createdBy/updatedBy = 当前登录用户 ID，而非 SYSTEM
+        String userId = userRepository.findByEmail(email).orElseThrow().getId();
+        TodoTask task = taskRepository.findById(taskId).orElseThrow();
+        assertEquals(userId, task.getCreatedBy());
+        assertEquals(userId, task.getUpdatedBy());
+        assertFalse(task.getCreatedBy().equals(BaseEntity.SYSTEM));
+    }
+
+    @Test
+    void purgedTaskCannotResurrectViaSync() throws Exception {
+        String token = registerAndLogin();
+        String taskId = createTask(token, Map.of("title", "同步复活任务"));
+        mockMvc.perform(delete("/api/tasks/" + taskId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/tasks/" + taskId + "/permanent").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        // 记录保留（软删除 + 清除标记），仅不再出现在回收站
+        TodoTask purged = taskRepository.findById(taskId).orElseThrow();
+        assertTrue(purged.isDeleted() && purged.isPurged());
+
+        // 客户端带着更晚时间戳上报未删除版本 → 冲突，不复活
+        String resp = push("Bearer " + token, Map.of(
+                "lists", List.of(),
+                "tasks", List.of(taskUpsert(taskId, null, "复活标题", false, Instant.now().plusSeconds(60))),
+                "steps", List.of()));
+        assertTrue(resp.contains("任务已彻底删除"), "应返回已清除冲突: " + resp);
+        TodoTask after = taskRepository.findById(taskId).orElseThrow();
+        assertTrue(after.isDeleted() && after.isPurged());
     }
 }
