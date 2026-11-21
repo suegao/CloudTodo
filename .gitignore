@@ -24,5 +24,9 @@ Thumbs.db
 *.log
 nohup.out
 
+# ------------ 工具/IDE 产物 ------------
+.zcode/
+backend/.openidea/
+
 # ------------ Node ------------
 node_modules/
