@@ -85,7 +85,7 @@ function toast(msg, type = '') {
 /* ---------------- 元素引用（与真实页面 id 一致） ---------------- */
 const $ = (id) => document.getElementById(id);
 const els = {
-  authView: $('auth-view'), appView: $('app-view'),
+  authView: $('auth-view'), appView: $('app-view'), landingView: $('landing-view'),
   tabLogin: $('tab-login'), tabRegister: $('tab-register'),
   fieldDisplayname: $('field-displayname'), inputDisplayname: $('input-displayname'),
   inputEmail: $('input-email'), inputPassword: $('input-password'),
@@ -96,6 +96,8 @@ const els = {
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
   userName: $('user-name'), userAvatar: $('user-avatar'), btnSettings: $('btn-settings'),
   btnLogout: $('btn-logout'),
+  btnLandingLogin: $('btn-landing-login'), btnLandingRegister: $('btn-landing-register'),
+  btnLandingCta: $('btn-landing-cta'), btnLandingLoginHero: $('btn-landing-login-hero'),
   settingsUserName: $('settings-user-name'), settingsUserEmail: $('settings-user-email'),
   settingsTabAccount: $('settings-tab-account'), settingsTabApikey: $('settings-tab-apikey'),
   settingsPanelAccount: $('settings-panel-account'), settingsPanelApikey: $('settings-panel-apikey'),
@@ -135,7 +137,7 @@ const els = {
   apikeyCreate: $('apikey-create'),
   toast: $('toast'),
   // 原型工具栏（仅原型有）
-  protoGoAuth: $('proto-go-auth'), protoGoApp: $('proto-go-app'), protoReload: $('proto-reload'),
+  protoGoAuth: $('proto-go-auth'), protoGoApp: $('proto-go-app'), protoGoLanding: $('proto-go-landing'), protoReload: $('proto-reload'),
 };
 
 /* ---------------- 常量（与真实 app.js 一致） ---------------- */
@@ -1391,14 +1393,22 @@ function setAuthMode(mode) {
 }
 
 function showApp() {
+  els.landingView.classList.add('hidden');
   els.authView.classList.add('hidden');
   els.appView.classList.remove('hidden');
   renderAll();
 }
 
 function showAuth() {
+  els.landingView.classList.add('hidden');
   els.appView.classList.add('hidden');
   els.authView.classList.remove('hidden');
+}
+
+function showLanding() {
+  els.authView.classList.add('hidden');
+  els.appView.classList.add('hidden');
+  els.landingView.classList.remove('hidden');
 }
 
 /* ---------------- 快速添加智能语法（原型轻量模拟，真实环境由 POST /api/tasks/parse-smart 解析） ----------------
@@ -1450,7 +1460,14 @@ function bindEvents() {
   // 原型工具栏
   els.protoGoAuth.addEventListener('click', showAuth);
   els.protoGoApp.addEventListener('click', showApp);
+  els.protoGoLanding.addEventListener('click', showLanding);
   els.protoReload.addEventListener('click', () => location.reload());
+
+  // 未登录介绍页入口：登录 → 登录 tab，开始使用/免费开始 → 注册 tab
+  els.btnLandingLogin.addEventListener('click', () => { setAuthMode('login'); showAuth(); });
+  els.btnLandingLoginHero.addEventListener('click', () => { setAuthMode('login'); showAuth(); });
+  els.btnLandingRegister.addEventListener('click', () => { setAuthMode('register'); showAuth(); });
+  els.btnLandingCta.addEventListener('click', () => { setAuthMode('register'); showAuth(); });
 
   // 登录 / 注册（模拟）
   els.tabLogin.addEventListener('click', () => setAuthMode('login'));
@@ -1711,6 +1728,6 @@ function bindEvents() {
   seed();
   bindEvents();
   setAuthMode('login');
-  setSyncStatus('ok'); // 原型模拟：固定为已同步
-  showApp();           // 原型默认直接进入主界面，登录页可通过左下角工具栏查看
+  setSyncStatus('ok');   // 原型模拟：固定为已同步
+  showLanding();         // 原型默认打开未登录介绍页，主界面/登录页可通过左下角工具栏查看
 })();

@@ -19,7 +19,7 @@ CloudTodo 的页面原型：纯静态、零依赖，**双击对应 `index.html` 
 
 | 原型文件 | 对应真实实现 | 说明 |
 | --- | --- | --- |
-| `web/index.html` | `backend/src/main/resources/static/index.html` | DOM 结构 1:1，元素 id 一致；仅多出左下角「原型」工具栏 |
+| `web/index.html` | `backend/src/main/resources/static/index.html` | DOM 结构 1:1，元素 id 一致；仅多出右下角「原型」工具栏 |
 | `web/css/styles.css` | `static/css/styles.css` | 原样拷贝；样式改动先在这里改 |
 | `web/css/proto.css` | 无对应 | 仅原型工具栏样式，不属于真实 UI |
 | `web/js/app.js` | `static/js/app.js` | 交互行为 1:1 的纯前端模拟版，无网络请求 |
@@ -29,7 +29,9 @@ CloudTodo 的页面原型：纯静态、零依赖，**双击对应 `index.html` 
 
 - 内置模拟数据（任务 / 清单 / 分组 / 步骤 / 附件 / API Key），日期相对「今天」生成，**刷新页面即重置**。
 - 主题默认浅色；右上角 🌓 按钮循环「跟随系统 → 浅色 → 深色」。
-- 左下角「原型」工具栏可快速切换 登录页 / 主界面 / 重置数据（非真实 UI）。
+- 左下角「原型」工具栏可快速切换 登录页 / 主界面 / 介绍页 / 重置数据（非真实 UI）。
+- 默认打开为**未登录介绍页（Landing）**：品牌位 + 主视觉标语 + 纯 CSS 绘制的产品界面示意 + 核心功能卡片（含 MCP/AI 接入）+ 页脚；点「登录 / 开始使用」进入登录/注册视图。真实代码行为一致：未登录访问 `/` 即展示介绍页。
+- Web 界面展示名为「枫哥待办」（logo 🍁），代码 / 仓库名仍为 CloudTodo。
 - 登录 / 注册、同步、通知、附件下载均为模拟交互，不发起任何网络请求。
 
 ## 与真实实现的已知差异

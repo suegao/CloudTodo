@@ -31,7 +31,7 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  authView: $('auth-view'), appView: $('app-view'),
+  authView: $('auth-view'), appView: $('app-view'), landingView: $('landing-view'),
   tabLogin: $('tab-login'), tabRegister: $('tab-register'),
   fieldDisplayname: $('field-displayname'), inputDisplayname: $('input-displayname'),
   inputEmail: $('input-email'), inputPassword: $('input-password'),
@@ -42,6 +42,8 @@ const els = {
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
   userName: $('user-name'), userAvatar: $('user-avatar'), btnSettings: $('btn-settings'),
   btnLogout: $('btn-logout'),
+  btnLandingLogin: $('btn-landing-login'), btnLandingRegister: $('btn-landing-register'),
+  btnLandingCta: $('btn-landing-cta'), btnLandingLoginHero: $('btn-landing-login-hero'),
   settingsUserName: $('settings-user-name'), settingsUserEmail: $('settings-user-email'),
   settingsTabAccount: $('settings-tab-account'), settingsTabApikey: $('settings-tab-apikey'),
   settingsPanelAccount: $('settings-panel-account'), settingsPanelApikey: $('settings-panel-apikey'),
@@ -1552,7 +1554,7 @@ function checkReminders() {
       state.notifiedReminders.add(key);
       try {
         new Notification('⏰ 任务提醒: ' + t.title, {
-          body: t.notes ? t.notes.slice(0, 80) : '来自 CloudTodo 的任务提醒',
+          body: t.notes ? t.notes.slice(0, 80) : '来自枫哥待办的任务提醒',
           tag: key,
         });
       } catch (e) { /* ignore */ }
@@ -1627,7 +1629,7 @@ async function submitAuth(e) {
     state.token = data.token;
     localStorage.setItem('ct_token', data.token);
     state.user = data.user;
-    toast(authMode === 'register' ? '注册成功，欢迎使用 CloudTodo！' : '登录成功', 'success');
+    toast(authMode === 'register' ? '注册成功，欢迎使用枫哥待办！' : '登录成功', 'success');
     await initApp();
   } catch (err) {
     els.authError.textContent = err.message;
@@ -1644,8 +1646,22 @@ function logout(callApi = true) {
   if (callApi) location.reload();
 }
 
+/* ---------------- 视图切换（介绍页 / 登录 / 主界面） ---------------- */
+function showLanding() {
+  els.authView.classList.add('hidden');
+  els.appView.classList.add('hidden');
+  els.landingView.classList.remove('hidden');
+}
+
+function showAuthView() {
+  els.landingView.classList.add('hidden');
+  els.appView.classList.add('hidden');
+  els.authView.classList.remove('hidden');
+}
+
 /* ---------------- 初始化 ---------------- */
 async function initApp() {
+  els.landingView.classList.add('hidden');
   els.authView.classList.add('hidden');
   els.appView.classList.remove('hidden');
   try {
@@ -1658,6 +1674,11 @@ function bindEvents() {
   els.tabLogin.addEventListener('click', () => setAuthMode('login'));
   els.tabRegister.addEventListener('click', () => setAuthMode('register'));
   els.authForm.addEventListener('submit', submitAuth);
+  // 未登录介绍页入口：登录 → 登录 tab，开始使用/免费开始 → 注册 tab
+  els.btnLandingLogin.addEventListener('click', () => { setAuthMode('login'); showAuthView(); });
+  els.btnLandingLoginHero.addEventListener('click', () => { setAuthMode('login'); showAuthView(); });
+  els.btnLandingRegister.addEventListener('click', () => { setAuthMode('register'); showAuthView(); });
+  els.btnLandingCta.addEventListener('click', () => { setAuthMode('register'); showAuthView(); });
   els.btnLogout.addEventListener('click', () => logout(true));
   els.btnSync.addEventListener('click', () => syncNow(true));
   els.btnNewList.addEventListener('click', () => openListModal(null));
@@ -1883,11 +1904,10 @@ function bindEvents() {
   setAuthMode('login');
   if (state.token) {
     initApp().catch(() => {
-      els.authView.classList.remove('hidden');
-      els.appView.classList.add('hidden');
+      showLanding(); // token 失效等同未登录，回到介绍页
     });
   } else {
-    els.authView.classList.remove('hidden');
+    showLanding(); // 未登录默认展示应用介绍页
   }
   // 定期增量同步
   setInterval(() => { if (state.token && state.online) syncNow(); }, 30000);

@@ -11,10 +11,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CloudTodo Web 原型</title>
+  <title>枫哥待办 Web 原型</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/proto.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍁</text></svg>">
 </head>
 <body>
   <!-- ======== 原型辅助工具栏（仅原型预览用，非真实 UI） ======== -->
@@ -22,14 +22,121 @@
     <span class="proto-tag">原型</span>
     <button id="proto-go-auth" type="button">登录页</button>
     <button id="proto-go-app" type="button">主界面</button>
+    <button id="proto-go-landing" type="button">介绍页</button>
     <button id="proto-reload" type="button">重置数据</button>
+  </div>
+
+  <!-- ==================== 未登录介绍页（Landing） ==================== -->
+  <div id="landing-view" class="landing-view hidden">
+    <div class="landing-top">
+      <header class="landing-nav">
+        <div class="landing-brand">
+          <span class="landing-logo">🍁</span>
+          <span class="landing-appname">枫哥待办</span>
+        </div>
+        <nav class="landing-nav-actions">
+          <button id="btn-landing-login" class="btn btn-ghost" type="button">登录</button>
+          <button id="btn-landing-register" class="btn btn-white" type="button">开始使用</button>
+        </nav>
+      </header>
+      <section class="landing-hero">
+        <h1 class="landing-title">轻松管理每一天的待办事项</h1>
+        <p class="landing-slogan">简洁高效的跨平台待办应用 · Web 与 Android 多端云同步 · 支持自托管部署</p>
+        <div class="landing-cta">
+          <button id="btn-landing-cta" class="btn btn-white btn-lg" type="button">免费开始 →</button>
+          <button id="btn-landing-login-hero" class="btn btn-ghost btn-lg" type="button">登录</button>
+        </div>
+      </section>
+      <!-- 产品界面示意（纯 CSS 迷你版主界面，随主题变色） -->
+      <section class="landing-shot">
+        <div class="shot-window">
+          <div class="shot-chrome">
+            <span class="shot-dot"></span><span class="shot-dot"></span><span class="shot-dot"></span>
+            <span class="shot-address">localhost:8080 · 自托管</span>
+          </div>
+          <div class="shot-body">
+            <div class="shot-side">
+              <div class="shot-side-title">🍁 枫哥待办</div>
+              <div class="shot-navitem active">☀️ 我的一天</div>
+              <div class="shot-navitem">⭐ 重要</div>
+              <div class="shot-navitem">📅 已计划</div>
+              <div class="shot-navitem">📋 所有任务</div>
+              <div class="shot-side-sec">我的清单</div>
+              <div class="shot-navitem">💼 工作</div>
+              <div class="shot-navitem">🏠 生活</div>
+            </div>
+            <div class="shot-main">
+              <div class="shot-main-title">我的一天<span class="shot-date">今天</span></div>
+              <div class="shot-add">＋ 添加任务：明天下午3点开会 #工作 ! 每周三</div>
+              <div class="shot-task"><span class="shot-check"></span>整理季度 OKR 材料<span class="shot-tag">工作</span></div>
+              <div class="shot-task"><span class="shot-check"></span>下午 3 点 · 项目评审会<span class="shot-tag">提醒</span></div>
+              <div class="shot-task done"><span class="shot-check checked">✓</span>晨跑 5 公里</div>
+              <div class="shot-task"><span class="shot-check"></span>给阳台的花浇水</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <section class="landing-features">
+      <h2 class="landing-features-title">核心功能</h2>
+      <div class="landing-grid">
+        <div class="landing-card">
+          <span class="landing-card-icon">☀️</span>
+          <h3>我的一天</h3>
+          <p>每天聚焦重要事务，智能建议今日待办，一键加入计划</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">🗓️</span>
+          <h3>日历视图</h3>
+          <p>月网格与周时间块，点格或拖选即可创建和改期任务</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">⚡</span>
+          <h3>快速添加</h3>
+          <p>「明天下午3点开会 #清单名 ! 每周三」一步智能解析</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">📁</span>
+          <h3>清单与分组</h3>
+          <p>自定义清单颜色与 Emoji 图标，文件夹层级归类</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">☑️</span>
+          <h3>步骤与重复</h3>
+          <p>任务拆解子步骤跟踪进度，重复任务完成后自动生成下一次</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">📎</span>
+          <h3>附件管理</h3>
+          <p>任务级附件上传下载，支持本地磁盘与 MinIO 对象存储</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">🌙</span>
+          <h3>深色模式</h3>
+          <p>跟随系统自动切换主题，夜间使用更护眼</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">🔄</span>
+          <h3>多端同步</h3>
+          <p>增量同步 + 冲突自动合并，离线也能安心记录</p>
+        </div>
+        <div class="landing-card">
+          <span class="landing-card-icon">🤖</span>
+          <h3>MCP / AI 接入</h3>
+          <p>内置 MCP 服务端，Claude 等 AI 助手可直接创建和查询任务</p>
+        </div>
+      </div>
+    </section>
+    <footer class="landing-footer">
+      <p>枫哥待办 — 跨平台待办 · 开源自托管 · 内置 MCP 接口，可接入 AI 助手</p>
+    </footer>
   </div>
 
   <!-- ==================== 登录 / 注册 ==================== -->
   <div id="auth-view" class="auth-view hidden">
     <div class="auth-card">
-      <div class="auth-logo">✅</div>
-      <h1 class="auth-title">CloudTodo</h1>
+      <div class="auth-logo">🍁</div>
+      <h1 class="auth-title">枫哥待办</h1>
       <p class="auth-subtitle">跨设备云同步待办 · Web &amp; Android</p>
       <div class="auth-tabs">
         <button id="tab-login" class="auth-tab active" type="button">登录</button>
@@ -60,8 +167,8 @@
     <!-- 侧边栏 -->
     <aside class="sidebar">
       <div class="sidebar-header">
-        <span class="sidebar-logo">✅</span>
-        <span class="sidebar-appname">CloudTodo</span>
+        <span class="sidebar-logo">🍁</span>
+        <span class="sidebar-appname">枫哥待办</span>
       </div>
       <div class="sidebar-search">
         <span class="sidebar-search-icon">🔍</span>
