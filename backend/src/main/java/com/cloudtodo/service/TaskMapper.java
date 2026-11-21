@@ -13,7 +13,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-
 /**
  * 实体 -> DTO 映射。
  */
@@ -21,6 +20,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TaskMapper {
 
+    /** 任务实体转 DTO（内联步骤与附件数） */
     public TaskDto toDto(TodoTask t, List<TaskStep> steps, int attachmentCount) {
         return new TaskDto(
                 t.getId(),
@@ -29,6 +29,8 @@ public class TaskMapper {
                 t.getTitle(),
                 t.getNotes(),
                 t.getDueDate(),
+                t.getDueTime(),
+                t.getDueEndTime(),
                 t.getReminderAt(),
                 t.isImportant(),
                 t.getMyDayDate(),
@@ -44,16 +46,19 @@ public class TaskMapper {
                 t.getUpdatedAt());
     }
 
+    /** 步骤实体转 DTO */
     public StepDto toDto(TaskStep s) {
         return new StepDto(s.getId(), s.getTask().getId(), s.getTitle(), s.isCompleted(),
                 s.getSortOrder(), s.getCreatedAt(), s.getUpdatedAt());
     }
 
+    /** 清单实体转 DTO */
     public ListDto toDto(TodoList l) {
         return new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted(),
                 l.getFolderId(), l.getColor(), l.getIcon());
     }
 
+    /** 分组实体转 DTO */
     public com.cloudtodo.dto.FolderDto toDto(com.cloudtodo.entity.Folder f) {
         return new com.cloudtodo.dto.FolderDto(f.getId(), f.getName(), f.getSortOrder(),
                 f.isDeleted(), f.getCreatedAt(), f.getUpdatedAt());

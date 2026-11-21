@@ -53,7 +53,7 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/tasks?view=&listId=&q=&completed=` | 任务查询 |
+| GET | `/api/tasks?view=&listId=&q=&completed=&from=&to=` | 任务查询（`view=calendar` 需 `from`/`to`） |
 | POST | `/api/tasks` | 创建 |
 | GET | `/api/tasks/{id}` | 详情 |
 | PUT | `/api/tasks/{id}` | 更新（全量字段） |
@@ -68,7 +68,7 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | DELETE | `/api/tasks/completed` | 清除已完成 |
 | GET | `/api/tasks/suggestions` | 我的一天“建议”（重要或截止已到且未加入） |
 
-`view` 取值：`myday`（我的一天）/ `important`（重要）/ `planned`（已计划）/ `all`（所有）/ `completed`（已完成）/ `trash`（回收站）。
+`view` 取值：`myday`（我的一天）/ `important`（重要）/ `planned`（已计划）/ `all`（所有）/ `completed`（已完成）/ `trash`（回收站）/ `calendar`（日历区间，需 `from`+`to`，YYYY-MM-DD 闭区间，含已完成，按截止日期+任务时间排序）。
 
 任务字段：
 
@@ -79,6 +79,8 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
   "title": "标题",
   "notes": "备注",
   "dueDate": "2026-11-19",
+  "dueTime": "15:00",
+  "dueEndTime": "17:00",
   "reminderAt": "2026-11-19T09:00",
   "important": false,
   "myDayDate": "2026-11-19",
@@ -90,6 +92,9 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 }
 ```
 
+- `dueTime`/`dueEndTime`：任务时间（HH:mm，结束需晚于开始，服务端不强制校验）。`dueTime` 空 = 全天任务；二者独立于 `reminderAt`（提醒时刻，到点通知用）。创建/更新传 null 即清除。
+- 时间字段入参为宽松字符串（"15:00" / "15:00:00"），响应输出 `HH:mm`。
+
 响应为 `TaskDto`，内联 `steps` 与 `attachmentCount`，并包含 `createdAt/updatedAt/deleted`。
 
 ### 快速添加智能语法
@@ -98,14 +103,14 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 POST /api/tasks/parse-smart   { "text": "明天下午3点开会 #工作 ! 每周三" }
 ```
 
-解析并返回 `{title, dueDate, reminderAt, important, repeatType, repeatInterval, listName, myDay}`，不创建任务。支持的语法：
+解析并返回 `{title, dueDate, dueTime, reminderAt, important, repeatType, repeatInterval, listName, myDay}`，不创建任务。支持的语法：
 
 | 语法 | 说明 |
 |---|---|
 | 今天 / 明天 / 后天 / 大后天 / N天后 | 截止日期 |
 | 周五 / 星期天 / 下周三 | 截止日期（即将到来的星期几；每周三同时设置重复） |
 | 11月25日 / 11/25 | 截止日期（已过则顺延明年） |
-| 9:30 / 9点 / 下午3点 | 提醒时间（今天已过则顺延明天） |
+| 9:30 / 9点 / 下午3点 | 任务时间（落 `dueTime`，不自动设置提醒；无截止日期默认今天，已过则顺延明天） |
 | 每天 / 每周 / 每月 / 每年 | 重复规则 |
 | `!` 或 `！` | 重要 |
 | 我的一天 | 加入我的一天 |
@@ -152,7 +157,7 @@ POST /api/sync/push
 {
   "folders": [{ "id", "name", "sortOrder", "deleted", "updatedAt" }],
   "lists":  [{ "id", "name", "deleted", "updatedAt", "folderId", "color", "icon" }],
-  "tasks":  [{ "id", "listId", "title", "notes", "dueDate", "reminderAt", "important",
+  "tasks":  [{ "id", "listId", "title", "notes", "dueDate", "dueTime", "dueEndTime", "reminderAt", "important",
                "myDayDate", "completed", "repeatType", "repeatInterval", "sortOrder",
                "deleted", "updatedAt" }],
   "steps":  [{ "id", "taskId", "title", "completed", "sortOrder", "deleted", "updatedAt" }]

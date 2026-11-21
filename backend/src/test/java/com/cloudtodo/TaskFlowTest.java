@@ -64,6 +64,39 @@ class TaskFlowTest extends ApiTestBase {
     }
 
     @Test
+    void dueTimeCrudAndCalendarView() throws Exception {
+        String taskId = createTask(token, Map.of(
+                "title", "带时间的任务", "dueDate", "2099-05-10", "dueTime", "09:00", "dueEndTime", "11:30"));
+
+        // 创建回显（HH:mm 输出，秒省略）
+        mockMvc.perform(get("/api/tasks/" + taskId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dueTime").value("09:00"))
+                .andExpect(jsonPath("$.dueEndTime").value("11:30"));
+
+        // 日历视图：区间内可见 / 区间外不可见 / 缺 from/to 报错
+        mockMvc.perform(get("/api/tasks?view=calendar&from=2099-05-01&to=2099-05-31")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + taskId + "')]").exists());
+        mockMvc.perform(get("/api/tasks?view=calendar&from=2099-06-01&to=2099-06-30")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + taskId + "')]").doesNotExist());
+        mockMvc.perform(get("/api/tasks?view=calendar").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+
+        // PUT 全量覆盖：不传时间字段即清除（non_null 序列化下字段不出现）
+        mockMvc.perform(put("/api/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("title", "带时间的任务", "dueDate", "2099-05-10"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dueTime").doesNotExist())
+                .andExpect(jsonPath("$.dueEndTime").doesNotExist());
+    }
+
+    @Test
     void myDayFlow() throws Exception {
         String taskId = createTask(token, Map.of("title", "跑步 30 分钟", "dueDate", "2099-03-01"));
         mockMvc.perform(post("/api/tasks/" + taskId + "/my-day").header("Authorization", "Bearer " + token))

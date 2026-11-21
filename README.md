@@ -4,7 +4,7 @@ CloudTodo 是一个复刻微软 Microsoft To Do 核心功能的待办应用，�
 
 - **Web 端**：Spring Boot 托管的单页应用（原生 JS，零构建依赖）
 - **Android 端**：Kotlin + Jetpack Compose（离线优先，Room 缓存 + 增量同步）
-- **后端**：Spring Boot 3.3 + JPA + H2/MySQL + JWT 账号体系
+- **后端**：Spring Boot 3.3 + JPA + MySQL（可选 H2 零依赖模式）+ JWT 账号体系
 - **附件存储**：可切换 **本地磁盘** / **MinIO 对象存储（S3 兼容）**
 - **多端同步**：基于 updatedAt 水位线的增量拉取 + 最后写入优先（LWW）的批量推送
 
@@ -16,7 +16,8 @@ CloudTodo 是一个复刻微软 Microsoft To Do 核心功能的待办应用，�
 | 智能列表：我的一天 / 重要 / 已计划 / 所有 / 已完成 / 回收站 | ✅ | ✅ | ✅ |
 | 我的一天“建议”区（重要或今天截止，一键加入） | ✅ | ✅ | ✅ |
 | 自定义清单（增删改、分组文件夹、颜色、Emoji 图标） | ✅ | ✅ | ✅ |
-| 任务：标题、备注、截止日期、提醒时间 | ✅ | ✅ | ✅ |
+| 任务：标题、备注、截止日期、任务时间（起止，可全天）、提醒时间 | ✅ | ✅ | ✅ |
+| 日历视图（月网格 + 周时间块，点格/拖选创建，拖拽改期） | ✅ | — | ✅ |
 | 重要（星标） | ✅ | ✅ | ✅ |
 | 加入/移出“我的一天” | ✅ | ✅ | ✅ |
 | 步骤子清单（增删改、完成进度） | ✅ | ✅ | ✅ |
@@ -51,8 +52,9 @@ CloudTodo/
 │       │   ├── storage/            # StorageService 抽象 + 本地/MinIO 实现
 │       │   └── util/
 │       ├── main/resources/
-│       │   ├── application.yml     # 默认配置（H2 + 本地存储）
+│       │   ├── application.yml     # 默认配置（默认激活 MySQL + 本地存储）
 │       │   ├── application-mysql.yml
+│       │   ├── application-h2.yml  # 零依赖本地模式（SPRING_PROFILES_ACTIVE=h2）
 │       │   └── static/             # Web 端 SPA（index.html / css / js）
 │       └── test/java/com/cloudtodo/  # 105 个单元/集成测试
 ├── android/                        # Android 端（Kotlin + Compose）
@@ -74,7 +76,9 @@ CloudTodo/
 
 ## 快速开始
 
-### 1. 启动后端（零外部依赖）
+### 1. 启动后端（默认 MySQL）
+
+前置条件：本地 MySQL 服务已运行（默认连接 `root/root@127.0.0.1:3306`，首次启动自动建库 `cloudtodo`；无 MySQL 环境可跳到第 2 节用 H2 零依赖模式）。
 
 ```bash
 cd backend
@@ -85,14 +89,14 @@ java -jar target/cloudtodo-backend-1.0.0.jar
 ```
 
 - Web 端入口：<http://localhost:8080>
-- H2 控制台：<http://localhost:8080/h2-console>（JDBC URL 见 application.yml）
-- 数据持久化在 `backend/data/`（H2 文件库 + 本地上传文件）
+- 默认数据库为 MySQL（127.0.0.1:3306/cloudtodo，首次启动自动建库），连接参数可用环境变量覆盖：`MYSQL_HOST / MYSQL_PORT / MYSQL_DB / MYSQL_USER / MYSQL_PASSWORD`
+- 附件默认持久化在 `./data/uploads`（与数据库无关，可用 `STORAGE_LOCAL_ROOT` 覆盖）
 
-### 2. 切换 MySQL
+### 2. 切换 H2（零依赖本地模式）
 
 ```bash
-mvn spring-boot:run -Dspring-boot.run.profiles=mysql
-# 环境变量：MYSQL_HOST / MYSQL_PORT / MYSQL_DB / MYSQL_USER / MYSQL_PASSWORD
+SPRING_PROFILES_ACTIVE=h2 mvn spring-boot:run
+# H2 控制台：<http://localhost:8080/h2-console>，文件库在 ./data/cloudtodo-db
 ```
 
 ### 3. 切换 MinIO 对象存储

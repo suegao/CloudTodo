@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,9 +36,22 @@ class DateUtilTest {
     }
 
     @Test
+    void parseTimeVariants() {
+        assertEquals(LocalTime.of(9, 30), DateUtil.parseTime("09:30"));
+        assertEquals(LocalTime.of(15, 0), DateUtil.parseTime("15:00"));
+        assertEquals(LocalTime.of(15, 0), DateUtil.parseTime("15:00:00"));
+        assertEquals(LocalTime.of(0, 0), DateUtil.parseTime("00:00"));
+        assertNull(DateUtil.parseTime(null));
+        assertNull(DateUtil.parseTime(""));
+        assertNull(DateUtil.parseTime("   "));
+    }
+
+    @Test
     void invalidValuesThrow() {
         assertThrows(IllegalArgumentException.class, () -> DateUtil.parseDate("not-a-date"));
         assertThrows(IllegalArgumentException.class, () -> DateUtil.parseDateTime("not-a-date"));
+        assertThrows(IllegalArgumentException.class, () -> DateUtil.parseTime("not-a-time"));
+        assertThrows(IllegalArgumentException.class, () -> DateUtil.parseTime("25:00"));
     }
 
     @Test

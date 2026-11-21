@@ -303,17 +303,6 @@ input[type="checkbox"]:checked::after {
   letter-spacing: .4px;
 }
 .sidebar-footer { border-top: 1px solid var(--border); padding: 12px 16px 14px; }
-.setting-line {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 12.5px;
-  color: var(--text-2);
-  cursor: pointer;
-  user-select: none;
-  padding: 2px 0 10px;
-}
-.setting-line:hover { color: var(--text); }
 .sync-status {
   display: flex;
   align-items: center;
@@ -327,15 +316,46 @@ input[type="checkbox"]:checked::after {
 .sync-dot.offline { background: var(--danger); }
 @keyframes pulse { 50% { opacity: .25; } }
 .sync-status .icon-btn { margin-left: auto; font-size: 14px; padding: 4px 7px; }
-.user-box { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 8px; }
+/* 用户行（DeepSeek 风格：头像 + 姓名 + 设置齿轮） */
+.user-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  cursor: default;
+  transition: background var(--transition);
+}
+.user-box:hover { background: var(--primary-soft); }
+.user-avatar {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--primary), #6e8ef7);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  user-select: none;
+}
 .user-name {
   font-size: 13px;
   font-weight: 600;
-  max-width: 150px;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.user-settings-btn {
+  font-size: 16px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+}
+.user-settings-btn:hover { color: var(--text); background: var(--primary-light); }
 
 /* ---------- 主区域 ---------- */
 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -930,18 +950,6 @@ html[data-theme="dark"] .toast { background: #2a3342; }
 .danger-text:hover { background: var(--danger-light) !important; }
 .task-chip.deleted-chip { color: var(--danger); background: var(--danger-light); }
 
-/* ---------- 设置区 ---------- */
-.settings-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
-.setting-btn {
-  border: none;
-  background: none;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
-  padding: 2px 0;
-}
-.setting-btn:hover { color: var(--text); }
-
 /* ---------- Emoji / 颜色选择器 ---------- */
 .emoji-picker { display: flex; flex-wrap: wrap; gap: 5px; }
 .emoji-btn {
@@ -1045,7 +1053,93 @@ html[data-theme="dark"] .toast { background: #2a3342; }
 .emoji-btn:hover { border-color: var(--primary); transform: scale(1.12); }
 .emoji-btn.active { border-color: var(--primary); background: var(--primary-light); box-shadow: var(--ring); }
 
-/* ================= API Key 管理弹窗 ================= */
+/* ================= 设置弹窗（左导航 + 右详情面板） ================= */
+.modal-lg { width: 720px; }
+.settings-modal { max-width: 94vw; }
+.settings-layout {
+  display: flex;
+  min-height: 400px;
+  max-height: 62vh;
+  overflow: hidden;
+}
+.settings-nav {
+  width: 176px;
+  min-width: 176px;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--text-2);
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--transition), color var(--transition);
+}
+.settings-nav-item:hover { color: var(--text); background: var(--primary-soft); }
+.settings-nav-item.active {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.settings-nav-icon { font-size: 15px; }
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 8px 26px 20px;
+}
+.settings-panel { display: flex; flex-direction: column; }
+.settings-panel-apikey { gap: 14px; }
+/* 详情行：左标签右值，行间分隔线（参考系统设置样式） */
+.settings-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 17px 2px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.settings-line:last-child { border-bottom: none; }
+.settings-line-label { color: var(--text-2); flex: none; }
+.settings-line-value {
+  color: var(--text);
+  font-weight: 500;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn-link {
+  border: none;
+  background: none;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+}
+.btn-link:hover { background: var(--primary-light); }
+.btn-logout { padding: 6px 22px; border-radius: 999px; }
+.settings-key-row { display: flex; gap: 10px; align-items: center; }
+.settings-key-row .text-input { flex: 1; }
+.settings-key-row .btn { min-width: 88px; }
+
+/* ================= API Key 设置（设置弹窗内） ================= */
 .apikey-hint {
   font-size: 12.5px;
   color: var(--text-2);
@@ -1105,3 +1199,263 @@ html[data-theme="dark"] .toast { background: #2a3342; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   margin-top: 2px;
 }
+
+/* ============================================================
+ * v10 新增：日历视图（月网格）· 全部使用 CSS 变量，深色主题自动生效
+ * ============================================================ */
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.calendar-title { font-size: 16px; font-weight: 700; color: var(--text); }
+.calendar-actions { display: flex; align-items: center; gap: 4px; }
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.cal-weekday {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-3);
+  padding: 4px 0 6px;
+}
+.cal-cell {
+  min-height: 92px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
+  overflow: hidden;
+}
+.cal-cell:hover { border-color: var(--primary); box-shadow: var(--shadow-sm); }
+.cal-cell.today {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.cal-cell.other-month { opacity: .55; background: transparent; }
+.cal-cell.drag-over {
+  border-color: var(--primary);
+  background: var(--primary-light);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.cal-day-num {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cal-cell.today .cal-day-num { color: var(--primary-dark); }
+.cal-today-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--primary-dark);
+  background: var(--primary-light);
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 16px;
+}
+.cal-day-tasks { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow: hidden; }
+.cal-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 6px;
+  cursor: grab;
+}
+.cal-chip:hover { border-color: var(--primary); background: var(--primary-light); }
+.cal-chip.dragging { opacity: .5; }
+.cal-chip.overdue { color: var(--danger); border-color: var(--danger-light); background: var(--danger-light); }
+.cal-chip.completed { color: var(--text-3); text-decoration: line-through; opacity: .75; }
+.cal-chip-time { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cal-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .cal-cell { min-height: 68px; padding: 3px 4px; }
+  .cal-chip-time { display: none; }
+}
+
+/* ============================================================
+ * v10.1 新增：日历周视图（全天行 + 小时槽 + 当前时间红线）
+ * ============================================================ */
+.cal-view-switch {
+  display: flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-right: 6px;
+}
+.cal-view-btn {
+  border: none;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 12px;
+  font-family: inherit;
+  padding: 3px 14px;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.cal-view-btn:hover { color: var(--text); background: var(--primary-soft); }
+.cal-view-btn.active { background: var(--primary); color: #fff; }
+
+.week-grid {
+  display: grid;
+  grid-template-columns: 48px repeat(7, 1fr);
+  gap: 3px;
+  min-width: 780px;
+}
+.week-corner { }
+.week-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 6px 0;
+  border-radius: var(--radius-sm);
+}
+.week-day-head.today {
+  color: var(--primary-dark);
+  background: var(--primary-light);
+  font-weight: 600;
+}
+.week-day-num { font-weight: 700; font-size: 13px; }
+.week-allday-label {
+  font-size: 11px;
+  color: var(--text-3);
+  text-align: right;
+  padding: 8px 8px 0 0;
+}
+.week-allday-cell {
+  min-height: 46px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+  overflow: hidden;
+}
+.week-allday-cell:hover { border-color: var(--primary); }
+.week-allday-cell.drag-over {
+  border-color: var(--primary);
+  background: var(--primary-light);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.week-hours {
+  grid-column: 1 / -1;
+  position: relative;
+  margin-top: 3px;
+}
+.week-row {
+  display: grid;
+  grid-template-columns: 48px repeat(7, 1fr);
+  gap: 3px;
+  margin-bottom: 3px;
+}
+.week-gutter {
+  height: 40px;
+  font-size: 10.5px;
+  color: var(--text-3);
+  text-align: right;
+  padding: 2px 7px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.week-slot {
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color var(--transition), background var(--transition);
+}
+.week-slot:hover { border-color: var(--primary); background: var(--primary-soft); }
+.week-slot.drag-over {
+  border-color: var(--primary);
+  background: var(--primary-light);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.now-line {
+  position: absolute;
+  left: calc(48px + 6px);
+  right: 0;
+  height: 2px;
+  background: var(--danger);
+  z-index: 5;
+  pointer-events: none;
+}
+.now-dot {
+  position: absolute;
+  left: -5px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.cal-chip.compact {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  gap: 3px;
+  border-radius: 4px;
+  flex: none;
+}
+
+@media (max-width: 980px) {
+  .task-list { overflow-x: auto; }
+  .week-grid { min-width: 640px; }
+}
+
+/* ============================================================
+ * v10.2 新增：周视图时间块（按时长跨行）+ 拖选时段创建
+ * ============================================================ */
+.week-cols {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 48px repeat(7, 1fr);
+  gap: 3px;
+  pointer-events: none;
+  z-index: 4;
+}
+.week-col { position: relative; pointer-events: none; }
+.week-task {
+  position: absolute;
+  pointer-events: auto;
+  cursor: grab;
+  align-items: center;
+  box-shadow: var(--shadow-sm);
+}
+.week-task.dragging { opacity: .5; }
+.week-task .cal-chip-title { min-width: 0; }
+.week-slot.selecting {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.week-hours { user-select: none; }

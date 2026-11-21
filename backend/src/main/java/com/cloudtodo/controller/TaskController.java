@@ -30,19 +30,23 @@ public class TaskController {
     /**
      * 任务查询（视图语义见 TodoTaskService.listByView）。
      *
-     * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成, trash=回收站
+     * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成, trash=回收站,
+     *                  calendar=日历区间（需 from/to，YYYY-MM-DD，含已完成）
      * @param listId    指定清单（优先于 view）
      * @param q         标题关键字搜索
      * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
      * @param sort      smart(默认) | due | importance | alpha | created | manual
+     * @param from/to   view=calendar 时的日期区间（闭区间）
      */
     @GetMapping
     public List<TaskDto> list(@RequestParam(required = false) String view,
                               @RequestParam(required = false) String listId,
                               @RequestParam(required = false) String q,
                               @RequestParam(required = false) Boolean completed,
-                              @RequestParam(required = false) String sort) {
-        return taskService.listByView(view, listId, q, completed, sort);
+                              @RequestParam(required = false) String sort,
+                              @RequestParam(required = false) String from,
+                              @RequestParam(required = false) String to) {
+        return taskService.listByView(view, listId, q, completed, sort, from, to);
     }
 
     /** 快速添加智能语法解析："明天下午3点开会 #工作 !" */
@@ -57,21 +61,25 @@ public class TaskController {
         return taskService.suggestions();
     }
 
+    /** 创建任务（req.id 非空且已存在返回 409；日期字段为宽松字符串） */
     @PostMapping
     public TaskDto create(@Valid @RequestBody TaskDto.TaskRequest req) {
         return taskService.create(req);
     }
 
+    /** 获取任务详情（含步骤与附件数） */
     @GetMapping("/{id}")
     public TaskDto get(@PathVariable String id) {
         return taskService.get(id);
     }
 
+    /** 全量更新任务（PUT 覆盖语义） */
     @PutMapping("/{id}")
     public TaskDto update(@PathVariable String id, @Valid @RequestBody TaskDto.TaskRequest req) {
         return taskService.update(id, req);
     }
 
+    /** 删除任务（软删除，进回收站，经同步传播） */
     @DeleteMapping("/{id}")
     public void delete(@PathVariable String id) {
         taskService.delete(id);

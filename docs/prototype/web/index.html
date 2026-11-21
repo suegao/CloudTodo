@@ -167,6 +167,10 @@
             <input id="detail-duetime" type="time">
           </label>
           <label class="detail-field">
+            <span>结束时间</span>
+            <input id="detail-duetime-end" type="time">
+          </label>
+          <label class="detail-field">
             <span>提醒时间</span>
             <input id="detail-reminder" type="datetime-local">
           </label>
@@ -234,6 +238,10 @@
             <input id="create-duetime" class="text-input" type="time">
           </label>
           <label class="field-block">
+            <span class="field-label">结束时间</span>
+            <input id="create-duetime-end" class="text-input" type="time">
+          </label>
+          <label class="field-block">
             <span class="field-label">提醒时间</span>
             <input id="create-reminder" class="text-input" type="datetime-local">
           </label>
@@ -256,6 +264,11 @@
           <span class="field-label">备注</span>
           <textarea id="create-notes" class="text-input" rows="3" placeholder="补充说明（可选）"></textarea>
         </label>
+        <div class="field-block">
+          <span class="field-label">☑️ 步骤（可选，回车添加）</span>
+          <div id="create-steps" class="detail-steps"></div>
+          <input id="create-step-input" class="text-input" type="text" placeholder="添加步骤，回车添加">
+        </div>
       </div>
       <div class="modal-footer">
         <button id="create-cancel" class="btn btn-outline" type="button">取消</button>
@@ -316,53 +329,65 @@
     </div>
   </div>
 
-  <!-- ==================== 设置弹窗（用户信息 / API Key 设置） ==================== -->
+  <!-- ==================== 设置弹窗（左侧导航 + 右侧详情） ==================== -->
   <div id="settings-modal" class="modal-mask hidden">
-    <div class="modal modal-lg" role="dialog" aria-modal="true">
+    <div class="modal modal-lg settings-modal" role="dialog" aria-modal="true">
       <div class="modal-header">
         <span class="modal-title">设置</span>
         <button id="settings-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
       </div>
-      <div class="modal-body">
-        <!-- 分区：用户信息 -->
-        <div class="settings-section">
-          <div class="settings-section-title">用户信息</div>
-          <div class="settings-user-card">
-            <span id="settings-avatar" class="user-avatar user-avatar-lg">—</span>
-            <div class="settings-user-main">
-              <div id="settings-user-name" class="settings-user-name">—</div>
-              <div id="settings-user-email" class="settings-user-email">—</div>
-            </div>
-            <button id="btn-logout" class="btn btn-outline" type="button">退出登录</button>
-          </div>
-          <button id="btn-enable-notify" class="settings-item" type="button" title="开启浏览器任务提醒通知">
-            <span class="settings-item-icon">🔔</span>
-            <span class="settings-item-text">开启任务提醒通知</span>
-            <span class="settings-item-arrow">›</span>
+      <div class="settings-layout">
+        <!-- 左侧：设置项导航 -->
+        <nav class="settings-nav">
+          <button id="settings-tab-account" class="settings-nav-item active" type="button">
+            <span class="settings-nav-icon">👤</span><span>用户信息</span>
           </button>
-        </div>
-        <!-- 分区：API Key 设置 -->
-        <div class="settings-section">
-          <div class="settings-section-title">API Key 设置</div>
-          <div class="apikey-hint">Key 用于 MCP 客户端接入（如 Claude Code / Cherry Studio），长期有效、可随时吊销。仅能访问 MCP 端点，请妥善保管。</div>
-          <div id="apikey-created-box" class="apikey-created hidden">
-            <div class="apikey-created-title">✅ 已创建「<span id="apikey-created-name"></span>」，完整 Key 仅此一次展示</div>
-            <div class="apikey-value-row">
-              <code id="apikey-created-value" class="apikey-value"></code>
-              <button id="btn-copy-key" class="btn btn-outline" type="button">复制</button>
+          <button id="settings-tab-apikey" class="settings-nav-item" type="button">
+            <span class="settings-nav-icon">🔑</span><span>API Key 设置</span>
+          </button>
+        </nav>
+        <!-- 右侧：详情面板 -->
+        <div class="settings-content">
+          <!-- 面板：用户信息 -->
+          <div id="settings-panel-account" class="settings-panel">
+            <div class="settings-line">
+              <span class="settings-line-label">用户名</span>
+              <span id="settings-user-name" class="settings-line-value">—</span>
             </div>
-            <div class="apikey-usage">MCP 客户端配置 HTTP 头：<code>Authorization: Bearer &lt;Key&gt;</code></div>
-            <div class="apikey-warn">⚠ 关闭弹窗后无法再次查看，请先复制保存。</div>
+            <div class="settings-line">
+              <span class="settings-line-label">邮箱</span>
+              <span id="settings-user-email" class="settings-line-value">—</span>
+            </div>
+            <div class="settings-line">
+              <span class="settings-line-label">任务提醒通知</span>
+              <span class="settings-line-value">
+                <button id="btn-enable-notify" class="btn-link" type="button" title="开启浏览器任务提醒通知">开启</button>
+              </span>
+            </div>
+            <div class="settings-line">
+              <span class="settings-line-label">退出登录</span>
+              <button id="btn-logout" class="btn btn-danger-outline btn-logout" type="button">退出</button>
+            </div>
           </div>
-          <div id="apikey-list" class="apikey-list"></div>
-          <div class="settings-key-row">
-            <input id="apikey-name" class="text-input" type="text" maxlength="128" placeholder="新建 Key，名称便于辨认用途，如：Claude Code">
-            <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
+          <!-- 面板：API Key 设置 -->
+          <div id="settings-panel-apikey" class="settings-panel settings-panel-apikey hidden">
+            <div class="apikey-hint">Key 用于 MCP 客户端接入（如 Claude Code / Cherry Studio），长期有效、可随时吊销。仅能访问 MCP 端点，请妥善保管。</div>
+            <div id="apikey-created-box" class="apikey-created hidden">
+              <div class="apikey-created-title">✅ 已创建「<span id="apikey-created-name"></span>」，完整 Key 仅此一次展示</div>
+              <div class="apikey-value-row">
+                <code id="apikey-created-value" class="apikey-value"></code>
+                <button id="btn-copy-key" class="btn btn-outline" type="button">复制</button>
+              </div>
+              <div class="apikey-usage">MCP 客户端配置 HTTP 头：<code>Authorization: Bearer &lt;Key&gt;</code></div>
+              <div class="apikey-warn">⚠ 关闭弹窗后无法再次查看，请先复制保存。</div>
+            </div>
+            <div id="apikey-list" class="apikey-list"></div>
+            <div class="settings-key-row">
+              <input id="apikey-name" class="text-input" type="text" maxlength="128" placeholder="新建 Key，名称便于辨认用途，如：Claude Code">
+              <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button id="settings-close" class="btn btn-outline" type="button">关闭</button>
       </div>
     </div>
   </div>

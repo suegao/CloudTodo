@@ -57,6 +57,8 @@ public class McpToolHandlers {
         createTaskArgs.put("listId", prop("string", "所属清单 id（来自 list_lists）；不传表示未归类"));
         createTaskArgs.put("notes", prop("string", "备注"));
         createTaskArgs.put("dueDate", prop("string", "截止日期，格式 YYYY-MM-DD"));
+        createTaskArgs.put("dueTime", prop("string", "任务开始时间，格式 HH:mm（如 15:00）；可空 = 全天任务"));
+        createTaskArgs.put("dueEndTime", prop("string", "任务结束时间，格式 HH:mm；需晚于 dueTime，可空"));
         createTaskArgs.put("reminderAt", prop("string", "提醒时间，格式 YYYY-MM-DDTHH:mm"));
         createTaskArgs.put("important", prop("boolean", "是否重要（星标）"));
         createTaskArgs.put("myDayDate", prop("string", "加入我的一天的日期，格式 YYYY-MM-DD"));
@@ -98,11 +100,14 @@ public class McpToolHandlers {
                         ), List.of("name")),
                 tool("list_tasks",
                         "查询任务列表。view=myday 我的一天 / important 重要 / planned 已计划 / all 全部 / "
-                                + "completed 已完成 / trash 回收站；不传 view 且不传 completed 时返回未完成任务。",
+                                + "completed 已完成 / trash 回收站 / calendar 日历区间（需 from/to，YYYY-MM-DD，含已完成）；"
+                                + "不传 view 且不传 completed 时返回未完成任务。",
                         Map.of(
                                 "listId", prop("string", "只看某个清单（来自 list_lists），优先于 view"),
                                 "view", enumProp("智能视图",
-                                        "myday", "important", "planned", "all", "completed", "trash"),
+                                        "myday", "important", "planned", "all", "completed", "trash", "calendar"),
+                                "from", prop("string", "日历区间起始日期（view=calendar 时必填），格式 YYYY-MM-DD"),
+                                "to", prop("string", "日历区间结束日期（view=calendar 时必填），格式 YYYY-MM-DD"),
                                 "q", prop("string", "标题关键字搜索"),
                                 "sort", enumProp("排序方式",
                                         "smart", "due", "importance", "alpha", "created", "manual")
@@ -134,19 +139,22 @@ public class McpToolHandlers {
             case "list_lists" -> listService.listForCurrentUser();
             case "create_list" -> createList(a);
             case "list_tasks" -> taskService.listByView(
-                    text(a, "view"), text(a, "listId"), text(a, "q"), null, text(a, "sort"));
+                    text(a, "view"), text(a, "listId"), text(a, "q"), null, text(a, "sort"),
+                    text(a, "from"), text(a, "to"));
             case "get_task" -> taskService.get(requireText(a, "id", "缺少必填参数 id（任务 id 不能为空）"));
             case "create_task" -> createTask(a);
             default -> throw new McpToolException("未知工具: " + name);
         };
     }
 
+    /** create_folder 实现：校验必填与长度后委托分组服务 */
     private FolderDto createFolder(JsonNode args) {
         String name = requireText(args, "name", "缺少必填参数 name（分组名称不能为空）");
         checkLength(name, 128, "分组名称");
         return folderService.create(new FolderDto.FolderRequest(name.trim(), doubleValue(args, "sortOrder")));
     }
 
+    /** create_list 实现：校验必填与长度后委托清单服务 */
     private ListDto createList(JsonNode args) {
         String name = requireText(args, "name", "缺少必填参数 name（清单名称不能为空）");
         checkLength(name, 128, "清单名称");
@@ -154,6 +162,7 @@ public class McpToolHandlers {
                 name.trim(), text(args, "folderId"), text(args, "color"), text(args, "icon")));
     }
 
+    /** create_task 实现：校验标题与长度后委托任务服务（日期为宽松字符串） */
     private TaskDto createTask(JsonNode args) {
         String title = requireText(args, "title", "缺少必填参数 title（任务标题不能为空）");
         checkLength(title, 512, "任务标题");
@@ -163,6 +172,8 @@ public class McpToolHandlers {
                 title.trim(),
                 text(args, "notes"),
                 text(args, "dueDate"),
+                text(args, "dueTime"),
+                text(args, "dueEndTime"),
                 text(args, "reminderAt"),
                 Boolean.TRUE.equals(boolValue(args, "important")),
                 text(args, "myDayDate"),
@@ -195,6 +206,7 @@ public class McpToolHandlers {
 
     // ==================== 参数读取助手 ====================
 
+    /** args 缺失或非法时返回空对象节点（避免 NPE，交给工具内校验报错） */
     private static JsonNode argsObject() {
         return JsonNodeFactory.instance.objectNode();
     }
@@ -209,6 +221,7 @@ public class McpToolHandlers {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    /** 取必填字符串参数；缺失/空白抛 McpToolException（message 为客户端可读提示） */
     private static String requireText(JsonNode args, String field, String message) {
         String value = text(args, field);
         if (value == null) {
@@ -217,12 +230,14 @@ public class McpToolHandlers {
         return value;
     }
 
+    /** 校验字符串长度上限，超限抛 McpToolException */
     private static void checkLength(String value, int max, String label) {
         if (value.length() > max) {
             throw new McpToolException(label + "长度不能超过 " + max + " 字符");
         }
     }
 
+    /** 取布尔参数；缺失或类型不符返回 null */
     private static Boolean boolValue(JsonNode args, String field) {
         JsonNode node = args.path(field);
         if (node.isBoolean()) {
@@ -231,6 +246,7 @@ public class McpToolHandlers {
         return null;
     }
 
+    /** 取整数参数（兼容小数截断）；缺失或类型不符返回 null */
     private static Integer intValue(JsonNode args, String field) {
         JsonNode node = args.path(field);
         if (node.isInt()) {
@@ -242,6 +258,7 @@ public class McpToolHandlers {
         return null;
     }
 
+    /** 取数值参数；缺失或类型不符返回 null */
     private static Double doubleValue(JsonNode args, String field) {
         JsonNode node = args.path(field);
         if (node.isNumber()) {
@@ -252,6 +269,7 @@ public class McpToolHandlers {
 
     // ==================== Schema 构造助手 ====================
 
+    /** 构造单个工具定义（name + description + JSON Schema 入参） */
     private static Map<String, Object> tool(String name, String description,
                                             Map<String, Object> properties, List<String> required) {
         Map<String, Object> schema = new LinkedHashMap<>();
@@ -267,10 +285,12 @@ public class McpToolHandlers {
         return tool;
     }
 
+    /** 构造 Schema 简单属性（type + description） */
     private static Map<String, Object> prop(String type, String description) {
         return Map.of("type", type, "description", description);
     }
 
+    /** 构造 Schema 枚举属性（string + enum 取值列表） */
     private static Map<String, Object> enumProp(String description, String... values) {
         Map<String, Object> prop = new LinkedHashMap<>();
         prop.put("type", "string");

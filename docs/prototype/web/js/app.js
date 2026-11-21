@@ -97,7 +97,8 @@ const els = {
   userName: $('user-name'), userAvatar: $('user-avatar'), btnSettings: $('btn-settings'),
   btnLogout: $('btn-logout'),
   settingsUserName: $('settings-user-name'), settingsUserEmail: $('settings-user-email'),
-  settingsAvatar: $('settings-avatar'),
+  settingsTabAccount: $('settings-tab-account'), settingsTabApikey: $('settings-tab-apikey'),
+  settingsPanelAccount: $('settings-panel-account'), settingsPanelApikey: $('settings-panel-apikey'),
   btnTheme: $('btn-theme'), btnEnableNotify: $('btn-enable-notify'),
   viewTitle: $('view-title'), viewSubtitle: $('view-subtitle'),
   btnClearCompleted: $('btn-clear-completed'),
@@ -109,17 +110,18 @@ const els = {
   detailStar: $('detail-star'), detailTitle: $('detail-title'),
   detailComplete: $('detail-complete'), detailMyday: $('detail-myday'),
   detailList: $('detail-list'), detailDue: $('detail-due'),
-  detailDueTime: $('detail-duetime'),
+  detailDueTime: $('detail-duetime'), detailDueTimeEnd: $('detail-duetime-end'),
   detailReminder: $('detail-reminder'), detailRepeat: $('detail-repeat'),
   detailNotes: $('detail-notes'), detailSteps: $('detail-steps'), stepInput: $('step-input'),
   detailAttachments: $('detail-attachments'), fileInput: $('file-input'),
   detailDelete: $('detail-delete'), detailMeta: $('detail-meta'),
   createModal: $('create-modal'), createModalClose: $('create-modal-close'),
   createTitle: $('create-title'), createList: $('create-list'), createDue: $('create-due'),
-  createDueTime: $('create-duetime'),
+  createDueTime: $('create-duetime'), createDueTimeEnd: $('create-duetime-end'),
   createReminder: $('create-reminder'), createRepeat: $('create-repeat'),
   createImportant: $('create-important'), createMyday: $('create-myday'),
   createNotes: $('create-notes'), createCancel: $('create-cancel'), createConfirm: $('create-confirm'),
+  createSteps: $('create-steps'), createStepInput: $('create-step-input'),
   listModal: $('list-modal'), listModalTitle: $('list-modal-title'), listModalClose: $('list-modal-close'),
   listEditName: $('list-edit-name'), listEditFolder: $('list-edit-folder'),
   emojiPicker: $('emoji-picker'), colorPicker: $('color-picker'),
@@ -127,7 +129,6 @@ const els = {
   folderModal: $('folder-modal'), folderModalTitle: $('folder-modal-title'), folderModalClose: $('folder-modal-close'),
   folderName: $('folder-name'), folderCancel: $('folder-cancel'), folderConfirm: $('folder-confirm'),
   settingsModal: $('settings-modal'), settingsModalClose: $('settings-modal-close'),
-  settingsClose: $('settings-close'),
   apikeyCreatedBox: $('apikey-created-box'), apikeyCreatedName: $('apikey-created-name'),
   apikeyCreatedValue: $('apikey-created-value'), btnCopyKey: $('btn-copy-key'),
   apikeyList: $('apikey-list'), apikeyName: $('apikey-name'),
@@ -155,6 +156,7 @@ let listEditId = null;        // 正在编辑的清单 id（null = 新建）
 let folderEditId = null;      // 正在编辑的分组 id（null = 新建）
 let listEditIcon = '📋';
 let listEditColor = COLORS[0];
+let createSteps = [];          // 创建弹窗中的草稿步骤（回车添加，确认时随任务创建）
 let emojiCategoryIndex = 0;
 let uid = 100;                // 模拟数据自增 id
 let syncTime = new Date();    // 模拟最近同步时间
@@ -195,18 +197,18 @@ function seed() {
   L('l4', '学习笔记', '📚', '#8764b8', null, 30);
   // 任务
   const Tk = (id, p) => state.tasks.set(id, Object.assign({
-    id, listId: null, title: '', notes: null, dueDate: null, dueTime: null, reminderAt: null,
+    id, listId: null, title: '', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null,
     important: false, myDayDate: null, completed: false, repeatType: 'NONE',
     repeatInterval: 1, deleted: false, sortOrder: 0,
     createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00'),
   }, p));
-  Tk('t1', { title: '整理季度 OKR 评审材料', listId: 'l1', dueDate: T, dueTime: '15:00', reminderAt: iso(0, '14:00'), important: true, myDayDate: T, sortOrder: 10, notes: '重点补充 Q4 增长数据与风险项。', updatedAt: iso(0, '08:30') });
+  Tk('t1', { title: '整理季度 OKR 评审材料', listId: 'l1', dueDate: T, dueTime: '15:00', dueEndTime: '17:00', reminderAt: iso(0, '14:00'), important: true, myDayDate: T, sortOrder: 10, notes: '重点补充 Q4 增长数据与风险项。', updatedAt: iso(0, '08:30') });
   Tk('t2', { title: '修复同步冲突时步骤丢失的问题', listId: 'l2', dueDate: T, myDayDate: T, sortOrder: 20, notes: '复现路径：双端同时编辑同一任务的步骤。', updatedAt: iso(0, '08:31') });
-  Tk('t3', { title: '回复合作方邮件（合同条款确认）', dueDate: D(-1), dueTime: '10:00', important: true, sortOrder: 30 });
+  Tk('t3', { title: '回复合作方邮件（合同条款确认）', dueDate: D(-1), dueTime: '10:00', dueEndTime: '11:30', important: true, sortOrder: 30 });
   Tk('t13', { title: '给客户发送项目进度周报', listId: 'l1', important: true, sortOrder: 40 });
-  Tk('t4', { title: '准备周五周会演示', listId: 'l1', dueDate: D(1), dueTime: '10:00', repeatType: 'WEEKLY', sortOrder: 50 });
+  Tk('t4', { title: '准备周五周会演示', listId: 'l1', dueDate: D(1), dueTime: '10:00', dueEndTime: '11:00', repeatType: 'WEEKLY', sortOrder: 50 });
   Tk('t5', { title: '采购周末露营物资', listId: 'l3', dueDate: D(3), sortOrder: 60 });
-  Tk('t6', { title: '阅读《深入浅出 React》第 5 章', listId: 'l4', dueDate: D(7), dueTime: '21:00', sortOrder: 70 });
+  Tk('t6', { title: '阅读《深入浅出 React》第 5 章', listId: 'l4', dueDate: D(7), dueTime: '21:00', dueEndTime: '22:30', sortOrder: 70 });
   Tk('t7', { title: '预约年度体检', reminderAt: iso(1, '09:00'), myDayDate: T, sortOrder: 80 });
   Tk('t8', { title: '写周报', listId: 'l2', completed: true, sortOrder: 90, updatedAt: iso(-1, '18:00') });
   Tk('t9', { title: '更新 API 文档 sync 一节', listId: 'l2', completed: true, important: true, sortOrder: 100, updatedAt: iso(-2, '18:00') });
@@ -385,9 +387,7 @@ function renderSidebar() {
     el.addEventListener('click', () => el.closest('.folder-group').classList.toggle('collapsed')));
 
   els.userName.textContent = MOCK_USER.displayName;
-  const avatarChar = (MOCK_USER.displayName || '·').trim().charAt(0).toUpperCase() || '·';
-  els.userAvatar.textContent = avatarChar;
-  els.settingsAvatar.textContent = avatarChar;
+  els.userAvatar.textContent = (MOCK_USER.displayName || '·').trim().charAt(0).toUpperCase() || '·';
   els.settingsUserName.textContent = MOCK_USER.displayName;
   els.settingsUserEmail.textContent = MOCK_USER.email;
 }
@@ -410,12 +410,20 @@ function viewTitleText() {
 function renderMain() {
   els.viewTitle.textContent = viewTitleText();
 
-  // 日历视图：独立渲染月网格（网格始终显示，不走任务列表空态/排序逻辑）
+  // 日历视图：独立渲染月/周网格（网格始终显示，不走任务列表空态/排序逻辑）
   if (state.view === 'calendar') {
-    if (calYear == null) initCalToday();
+    if (!calAnchor) initCalToday();
     const all = calendarTasks();
-    const monthN = all.filter((t) => (t.dueDate || '').startsWith(calMonthKey())).length;
-    els.viewSubtitle.textContent = `${monthN} 个任务 · 点击空白格新建，拖拽任务可改期`;
+    let n;
+    if (calView === 'week') {
+      const ws = calWeekStart();
+      n = all.filter((t) => t.dueDate >= ws && t.dueDate <= addDaysStr(ws, 6)).length;
+    } else {
+      n = all.filter((t) => (t.dueDate || '').startsWith(calMonthKey())).length;
+    }
+    els.viewSubtitle.textContent = `${n} 个任务 · ` + (calView === 'week'
+      ? '点击或拖选时段新建，拖拽任务可改期/改时间'
+      : '点击空白格新建，拖拽任务可改期');
     els.btnClearCompleted.style.visibility = 'hidden';
     els.btnSort.textContent = `排序: ${SORT_LABELS[state.sort] || '智能'} ▾`;
     els.filterChips.querySelectorAll('.filter-chip').forEach((chip) => {
@@ -480,7 +488,7 @@ function renderMain() {
     const today = todayStr();
     const chips = [];
     if (t.myDayDate && t.myDayDate <= today) chips.push('<span class="task-chip myday">☀ 我的一天</span>');
-    if (t.dueDate) chips.push(`<span class="task-chip ${dueClass(t.dueDate)}">📅 ${fmtDue(t.dueDate)}${t.dueTime ? ' ' + t.dueTime : ''}</span>`);
+    if (t.dueDate) chips.push(`<span class="task-chip ${dueClass(t.dueDate)}">📅 ${fmtDue(t.dueDate)}${t.dueTime ? ' ' + t.dueTime + (t.dueEndTime ? '–' + t.dueEndTime : '') : ''}</span>`);
     if (t.reminderAt) chips.push(`<span class="task-chip">${fmtReminder(t.reminderAt)}</span>`);
     if (t.repeatType && t.repeatType !== 'NONE') chips.push('<span class="task-chip">🔁 重复</span>');
     if (steps.length) chips.push(`<span class="task-chip steps">☑ ${doneSteps}/${steps.length}</span>`);
@@ -564,17 +572,32 @@ function handleDrop(targetId) {
   renderAll();
 }
 
-/* ---------------- 日历视图（月网格，原型先行功能） ---------------- */
-let calYear = null;   // 日历当前显示年份（null = 首次进入取今天）
-let calMonth = null;  // 日历当前显示月份（1-12）
+/* ---------------- 日历视图（月/周网格，原型先行功能） ---------------- */
+let calAnchor = null;   // 日历锚点日期 YYYY-MM-DD（null = 首次进入取今天），月/周视图共用
+let calView = 'month';  // 'month' | 'week'
 
-function initCalToday() {
-  const [y, m] = todayStr().split('-').map(Number);
-  calYear = y; calMonth = m;
+function initCalToday() { calAnchor = todayStr(); }
+
+function dateStrOf(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function calMonthKey() {
-  return `${calYear}-${String(calMonth).padStart(2, '0')}`;
+function calMonthKey() { return calAnchor.slice(0, 7); }
+
+/** 周视图锚点所在周的周一日期 */
+function calWeekStart() {
+  const d = new Date(calAnchor + 'T00:00:00');
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7); // 周一=0
+  return dateStrOf(d);
+}
+
+/** 周区间标题：2026年11月16日 – 22日 / 跨月跨年自动展开 */
+function fmtWeekRange(a, b) {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  if (ay === by && am === bm) return `${ay}年${am}月${ad}日 – ${bd}日`;
+  if (ay === by) return `${ay}年${am}月${ad}日 – ${bm}月${bd}日`;
+  return `${ay}年${am}月${ad}日 – ${by}年${bm}月${bd}日`;
 }
 
 /** 有截止日期的任务（尊重顶部完成状态过滤 chips） */
@@ -587,18 +610,42 @@ function calendarTasks() {
   return tasks;
 }
 
-function calChip(t) {
+function calChip(t, compact) {
   const cls = t.completed ? 'cal-chip completed' : `cal-chip ${dueClass(t.dueDate)}`;
-  return `<div class="${cls}" data-id="${t.id}" draggable="true" title="${escapeHtml(t.title)}">
-    ${t.dueTime ? `<span class="cal-chip-time">${t.dueTime}</span>` : ''}
+  const time = t.dueTime ? `${t.dueTime}${t.dueEndTime ? '–' + t.dueEndTime : ''}` : '';
+  return `<div class="${cls}${compact ? ' compact' : ''}" data-id="${t.id}" draggable="true" title="${escapeHtml(t.title)}">
+    ${time ? `<span class="cal-chip-time">${time}</span>` : ''}
     <span class="cal-chip-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
   </div>`;
 }
 
+/** 日历工具栏：年月/周区间标题 + 月/周切换 + 前后导航 */
+function calToolbarHtml(titleText) {
+  const unit = calView === 'week' ? '周' : '月';
+  return `
+    <div class="calendar-toolbar">
+      <div class="calendar-title">${titleText}</div>
+      <div class="calendar-actions">
+        <div class="cal-view-switch" role="group" aria-label="日历视图切换">
+          <button type="button" class="cal-view-btn ${calView === 'month' ? 'active' : ''}" data-calview="month">月</button>
+          <button type="button" class="cal-view-btn ${calView === 'week' ? 'active' : ''}" data-calview="week">周</button>
+        </div>
+        <button class="icon-btn" data-cal="prev" title="上一个${unit}">‹</button>
+        <button class="btn btn-text" data-cal="today">今天</button>
+        <button class="icon-btn" data-cal="next" title="下一个${unit}">›</button>
+      </div>
+    </div>`;
+}
+
 function renderCalendar() {
+  if (calView === 'week') renderWeekGrid(); else renderMonthGrid();
+}
+
+function renderMonthGrid() {
   const today = todayStr();
+  const monthKey = calMonthKey();
   // 按日期分组，格内按任务时间排序
-  const monthTasks = calendarTasks().filter((t) => (t.dueDate || '').startsWith(calMonthKey()));
+  const monthTasks = calendarTasks().filter((t) => (t.dueDate || '').startsWith(monthKey));
   const byDate = new Map();
   monthTasks.forEach((t) => {
     if (!byDate.has(t.dueDate)) byDate.set(t.dueDate, []);
@@ -607,33 +654,27 @@ function renderCalendar() {
   byDate.forEach((arr) => arr.sort((a, b) => (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99')));
 
   // 月网格：周一开头，固定 6 行覆盖任何月份
-  const first = new Date(calYear, calMonth - 1, 1);
+  const [y, m] = monthKey.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
   const startOffset = (first.getDay() + 6) % 7; // 周一=0
-  const gridStart = new Date(calYear, calMonth - 1, 1 - startOffset);
+  const gridStart = new Date(y, m - 1, 1 - startOffset);
   const cellDate = (i) => {
     const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return dateStrOf(d);
   };
 
-  let html = `
-    <div class="calendar-toolbar">
-      <div class="calendar-title">${calYear}年${calMonth}月</div>
-      <div class="calendar-actions">
-        <button class="icon-btn" data-cal="prev" title="上个月">‹</button>
-        <button class="btn btn-text" data-cal="today">今天</button>
-        <button class="icon-btn" data-cal="next" title="下个月">›</button>
-      </div>
-    </div>
+  let html = calToolbarHtml(`${y}年${m}月`);
+  html += `
     <div class="calendar-grid">
       ${['一', '二', '三', '四', '五', '六', '日'].map((w) => `<div class="cal-weekday">${w}</div>`).join('')}`;
   for (let i = 0; i < 42; i++) {
     const dateStr = cellDate(i);
-    const inMonth = dateStr.startsWith(calMonthKey());
+    const inMonth = dateStr.startsWith(monthKey);
     const isToday = dateStr === today;
     const dayTasks = byDate.get(dateStr) || [];
     html += `<div class="cal-cell ${inMonth ? '' : 'other-month'} ${isToday ? 'today' : ''}" data-date="${dateStr}" title="点击新建该日任务，拖入任务可改期">
       <div class="cal-day-num">${Number(dateStr.slice(8))}${isToday ? '<span class="cal-today-tag">今天</span>' : ''}</div>
-      <div class="cal-day-tasks">${dayTasks.map(calChip).join('')}</div>
+      <div class="cal-day-tasks">${dayTasks.map((t) => calChip(t)).join('')}</div>
     </div>`;
   }
   html += '</div>';
@@ -641,22 +682,153 @@ function renderCalendar() {
   bindCalendarEvents();
 }
 
+/* 周视图时间块：槽节距 = 40px 槽高 + 3px 行距；时间字符串与分钟互转 */
+const WEEK_ROW_H = 43;
+const toMin = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const toHHmm = (min) => `${String(Math.min(Math.floor(min / 60), 23)).padStart(2, '0')}:${String(Math.min(min % 60, 59)).padStart(2, '0')}`;
+const byStartTime = (arr) => arr.sort((a, b) => (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99'));
+
+/** 周视图：全天行（无时间任务）+ 小时槽背景（拖选/落点）+ 绝对定位时间块层（按时长跨行，泳道防重叠） */
+function renderWeekGrid() {
+  const today = todayStr();
+  const ws = calWeekStart();
+  const days = Array.from({ length: 7 }, (_, i) => addDaysStr(ws, i));
+
+  const weekTasks = calendarTasks().filter((t) => t.dueDate >= ws && t.dueDate <= days[6]);
+  const allDay = new Map(); // 日期 -> 无时间任务
+  const timed = new Map();  // 日期 -> 有时间任务
+  weekTasks.forEach((t) => {
+    if (!t.dueTime) {
+      if (!allDay.has(t.dueDate)) allDay.set(t.dueDate, []);
+      allDay.get(t.dueDate).push(t);
+    } else {
+      if (!timed.has(t.dueDate)) timed.set(t.dueDate, []);
+      timed.get(t.dueDate).push(t);
+    }
+  });
+
+  const names = ['一', '二', '三', '四', '五', '六', '日'];
+  let html = calToolbarHtml(fmtWeekRange(ws, days[6]));
+  html += `<div class="week-grid">
+    <div class="week-corner"></div>
+    ${days.map((d, i) => `
+      <div class="week-day-head ${d === today ? 'today' : ''}">
+        ${names[i]}<span class="week-day-num">${Number(d.slice(8))}</span>
+        ${d === today ? '<span class="cal-today-tag">今天</span>' : ''}
+      </div>`).join('')}
+    <div class="week-allday-label">全天</div>
+    ${days.map((d) => `
+      <div class="week-allday-cell" data-date="${d}" title="点击新建全天任务，拖入任务改为全天">
+        ${byStartTime(allDay.get(d) || []).map((t) => calChip(t, true)).join('')}
+      </div>`).join('')}
+    <div class="week-hours">
+      <div class="week-rows">`;
+  for (let h = 0; h < 24; h++) {
+    html += `<div class="week-row" data-hour="${h}">
+      <div class="week-gutter">${String(h).padStart(2, '0')}</div>
+      ${days.map((d) => `<div class="week-slot" data-date="${d}" data-hour="${h}" title="按住拖选连续时段新建任务，拖入任务可改期"></div>`).join('')}
+    </div>`;
+  }
+  // 时间块层：与背景槽列对齐（首列需放刻度占位符，否则整体左移一列）
+  html += `</div>
+    <div class="week-cols">
+      <div class="week-col-spacer"></div>
+      ${days.map((d) => `<div class="week-col" data-date="${d}">${weekDayChipsHtml(timed.get(d) || [])}</div>`).join('')}`;
+  // 当前时间红线（仅查看本周时显示）
+  if (days.includes(today)) {
+    const now = new Date();
+    const top = Math.round((now.getHours() * 60 + now.getMinutes()) / 60 * WEEK_ROW_H);
+    html += `<div class="now-line" style="top:${top}px"><span class="now-dot"></span></div>`;
+  }
+  html += '</div></div>';
+  els.taskList.innerHTML = html;
+  bindCalendarEvents();
+}
+
+/** 一天的时间任务 → 绝对定位 chip：结束时间决定高度，重叠任务按泳道并排 */
+function weekDayChipsHtml(tasks) {
+  const startMin = (t) => toMin(t.dueTime);
+  const endMin = (t) => t.dueEndTime && toMin(t.dueEndTime) > startMin(t) ? toMin(t.dueEndTime) : startMin(t) + 60;
+  const sorted = [...tasks].sort((a, b) => startMin(a) - startMin(b) || endMin(b) - endMin(a));
+  const laneEnds = []; // 每条泳道当前的结束时刻
+  const placed = sorted.map((t) => {
+    let lane = laneEnds.findIndex((end) => end <= startMin(t));
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(0); }
+    laneEnds[lane] = endMin(t);
+    return { t, lane };
+  });
+  const laneCount = Math.max(1, laneEnds.length);
+  return placed.map(({ t, lane }) => {
+    const top = Math.round(startMin(t) / 60 * WEEK_ROW_H);
+    const height = Math.max(Math.round((endMin(t) - startMin(t)) / 60 * WEEK_ROW_H) - 2, 18);
+    const cls = t.completed ? 'cal-chip completed' : `cal-chip ${dueClass(t.dueDate)}`;
+    return `<div class="${cls} compact week-task" data-id="${t.id}" draggable="true"
+      style="top:${top}px;left:calc(${lane * 100 / laneCount}% + 1px);width:calc(${100 / laneCount}% - 3px);height:${height}px"
+      title="${escapeHtml(t.title)}">
+      <span class="cal-chip-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
+    </div>`;
+  }).join('');
+}
+
+/** 周视图拖选时段：在小时空格上按下并移动扩展选区（限同一天），松开按区间创建（单击 = 1 小时） */
+let weekSel = null; // { date, anchor, cur }
+
+function bindWeekSelect() {
+  els.taskList.querySelectorAll('.week-slot').forEach((slot) => {
+    slot.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); // 防止触发文本选择
+      weekSel = { date: slot.dataset.date, anchor: +slot.dataset.hour, cur: +slot.dataset.hour };
+      paintWeekSelect();
+    });
+  });
+}
+
+function paintWeekSelect() {
+  if (!weekSel) return;
+  const [a, b] = [Math.min(weekSel.anchor, weekSel.cur), Math.max(weekSel.anchor, weekSel.cur)];
+  els.taskList.querySelectorAll('.week-slot').forEach((s) => {
+    s.classList.toggle('selecting', s.dataset.date === weekSel.date && +s.dataset.hour >= a && +s.dataset.hour <= b);
+  });
+}
+
+function clearWeekSelect() {
+  els.taskList.querySelectorAll('.week-slot.selecting').forEach((s) => s.classList.remove('selecting'));
+}
+
 function bindCalendarEvents() {
-  // 月份导航
+  // 月/周视图切换：月内切周自动对齐到今天所在周
+  els.taskList.querySelectorAll('[data-calview]').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (b.dataset.calview === calView) return;
+      calView = b.dataset.calview;
+      if (calView === 'week' && calMonthKey() === todayStr().slice(0, 7)) initCalToday();
+      renderAll();
+    }));
+  // 前后导航：月视图 ±1 月，周视图 ±7 天
   els.taskList.querySelectorAll('[data-cal]').forEach((b) =>
     b.addEventListener('click', () => {
       if (b.dataset.cal === 'prev') {
-        calMonth--;
-        if (calMonth < 1) { calMonth = 12; calYear--; }
+        if (calView === 'week') calAnchor = addDaysStr(calAnchor, -7);
+        else {
+          const [y, m] = calMonthKey().split('-').map(Number);
+          const nm = m === 1 ? 12 : m - 1;
+          calAnchor = `${m === 1 ? y - 1 : y}-${String(nm).padStart(2, '0')}-01`;
+        }
       } else if (b.dataset.cal === 'next') {
-        calMonth++;
-        if (calMonth > 12) { calMonth = 1; calYear++; }
+        if (calView === 'week') calAnchor = addDaysStr(calAnchor, 7);
+        else {
+          const [y, m] = calMonthKey().split('-').map(Number);
+          const nm = m === 12 ? 1 : m + 1;
+          calAnchor = `${m === 12 ? y + 1 : y}-${String(nm).padStart(2, '0')}-01`;
+        }
       } else {
         initCalToday();
       }
       renderAll();
     }));
-  // 任务 chip：点击开详情，拖拽改期
+  // 任务 chip：点击开详情，拖拽改期/改时间
   els.taskList.querySelectorAll('.cal-chip').forEach((el) => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -666,7 +838,7 @@ function bindCalendarEvents() {
     el.addEventListener('dragstart', () => { dragTaskId = el.dataset.id; el.classList.add('dragging'); });
     el.addEventListener('dragend', () => { el.classList.remove('dragging'); dragTaskId = null; });
   });
-  // 日期格：点击空白处新建；接收拖入的任务改期
+  // 月视图日期格：点击空白处新建（保留原时间）；接收拖入任务改期
   els.taskList.querySelectorAll('.cal-cell').forEach((cell) => {
     cell.addEventListener('click', () => openCreateModal(cell.dataset.date));
     cell.addEventListener('dragover', (e) => { e.preventDefault(); cell.classList.add('drag-over'); });
@@ -677,18 +849,57 @@ function bindCalendarEvents() {
       handleCalendarDrop(cell.dataset.date);
     });
   });
+  // 周视图全天格：点击新建全天任务；拖入改为全天（清除时间）
+  els.taskList.querySelectorAll('.week-allday-cell').forEach((cell) => {
+    cell.addEventListener('click', () => openCreateModal(cell.dataset.date));
+    cell.addEventListener('dragover', (e) => { e.preventDefault(); cell.classList.add('drag-over'); });
+    cell.addEventListener('dragleave', () => cell.classList.remove('drag-over'));
+    cell.addEventListener('drop', (e) => {
+      e.preventDefault();
+      cell.classList.remove('drag-over');
+      handleCalendarDrop(cell.dataset.date, null);
+    });
+  });
+  // 周视图小时槽：点击/拖选创建由 bindWeekSelect 的按下-松开流程接管；此处只接收拖入改期
+  els.taskList.querySelectorAll('.week-slot').forEach((slot) => {
+    slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('drag-over'); });
+    slot.addEventListener('dragleave', () => slot.classList.remove('drag-over'));
+    slot.addEventListener('drop', (e) => {
+      e.preventDefault();
+      slot.classList.remove('drag-over');
+      handleCalendarDrop(slot.dataset.date, `${String(slot.dataset.hour).padStart(2, '0')}:00`);
+    });
+  });
+  bindWeekSelect();
 }
 
-/** 拖拽改期：把 dragTaskId 任务的截止日期改为目标格日期 */
-function handleCalendarDrop(dateStr) {
+/** 拖拽改期：timeMode 缺省保留原时间；null 改为全天；'HH:00' 平移开始时间并保持时长 */
+function handleCalendarDrop(dateStr, timeMode) {
   if (!dragTaskId) return;
   const t = state.tasks.get(dragTaskId);
   dragTaskId = null;
-  if (!t || t.dueDate === dateStr) return;
+  if (!t) return;
+  let newStart = t.dueTime || null;
+  let newEnd = t.dueEndTime || null;
+  if (timeMode === null) {
+    newStart = null;
+    newEnd = null;
+  } else if (typeof timeMode === 'string') {
+    newStart = timeMode;
+    if (newStart && newEnd && toMin(t.dueEndTime) > toMin(t.dueTime || newStart)) {
+      const dur = toMin(t.dueEndTime) - toMin(t.dueTime || newStart);
+      newEnd = toHHmm(toMin(newStart) + dur);
+    } else {
+      newEnd = null;
+    }
+  }
+  if (t.dueDate === dateStr && (t.dueTime || null) === newStart && (t.dueEndTime || null) === newEnd) return;
   t.dueDate = dateStr;
+  t.dueTime = newStart;
+  t.dueEndTime = newEnd;
   touch(t);
   renderAll();
-  toast(`已改期至 ${fmtDue(dateStr)}`, 'success');
+  toast(`已改期至 ${fmtDue(dateStr)}${newStart ? ' ' + newStart + (newEnd ? '–' + newEnd : '') : '（全天）'}`, 'success');
 }
 
 /* ---------------- 详情面板 ---------------- */
@@ -714,6 +925,7 @@ function renderDetail() {
     lists.map((l) => `<option value="${l.id}" ${t.listId === l.id ? 'selected' : ''}>${escapeHtml(l.icon || '📄')} ${escapeHtml(l.name)}</option>`).join('');
   els.detailDue.value = t.dueDate || '';
   els.detailDueTime.value = t.dueTime || '';
+  els.detailDueTimeEnd.value = t.dueEndTime || '';
   els.detailReminder.value = t.reminderAt ? t.reminderAt.slice(0, 16) : '';
   els.detailRepeat.value = t.repeatType || 'NONE';
   els.detailNotes.value = t.notes || '';
@@ -826,7 +1038,7 @@ function clearCompleted() {
 function createTask(body) {
   const t = Object.assign({
     id: 't' + (++uid),
-    listId: null, title: '', notes: null, dueDate: null, dueTime: null, reminderAt: null,
+    listId: null, title: '', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null,
     important: false, myDayDate: null, completed: false, repeatType: 'NONE',
     repeatInterval: 1, deleted: false,
     sortOrder: Math.max(0, ...[...state.tasks.values()].map((x) => x.sortOrder || 0)) + 10,
@@ -990,12 +1202,21 @@ function confirmFolder() {
   renderAll();
 }
 
-/* ---------------- 设置弹窗（用户信息 / API Key 设置，模拟） ---------------- */
+/* ---------------- 设置弹窗（左侧导航 + 右侧详情，模拟） ---------------- */
 function openSettingsModal() {
+  switchSettingsTab('account');
   els.apikeyName.value = '';
   closeApikeyCreatedBox();
   els.settingsModal.classList.remove('hidden');
   renderApikeyList();
+}
+
+function switchSettingsTab(tab) {
+  const isAccount = tab !== 'apikey';
+  els.settingsTabAccount.classList.toggle('active', isAccount);
+  els.settingsTabApikey.classList.toggle('active', !isAccount);
+  els.settingsPanelAccount.classList.toggle('hidden', !isAccount);
+  els.settingsPanelApikey.classList.toggle('hidden', isAccount);
 }
 
 function closeSettingsModal() {
@@ -1061,21 +1282,42 @@ function copyApiKey() {
 }
 
 /* ---------------- 详细创建弹窗 ---------------- */
-function openCreateModal(dueDate) {
+function openCreateModal(dueDate, dueTime, dueEndTime) {
+  // 打开创建弹窗时收起右侧详情（一次只呈现一个面板）
+  state.selectedTaskId = null;
+  renderDetail();
   const lists = [...state.lists.values()];
   els.createList.innerHTML = '<option value="">未归类</option>' +
     lists.map((l) => `<option value="${l.id}">${escapeHtml(l.icon || '📄')} ${escapeHtml(l.name)}</option>`).join('');
   if (state.view.startsWith('list:')) els.createList.value = state.view.slice(5);
   els.createTitle.value = '';
   els.createDue.value = dueDate || '';
-  els.createDueTime.value = '';
+  els.createDueTime.value = dueTime || '';
+  els.createDueTimeEnd.value = dueEndTime || '';
   els.createReminder.value = '';
   els.createRepeat.value = 'NONE';
   els.createImportant.checked = false;
   els.createMyday.checked = state.view === 'myday';
   els.createNotes.value = '';
+  createSteps = [];
+  els.createStepInput.value = '';
+  renderCreateSteps();
   els.createModal.classList.remove('hidden');
   setTimeout(() => els.createTitle.focus(), 50);
+}
+
+/** 创建弹窗的草稿步骤列表（与详情面板步骤样式一致） */
+function renderCreateSteps() {
+  els.createSteps.innerHTML = createSteps.map((s, i) => `
+    <div class="step-item">
+      <span class="step-title">${escapeHtml(s)}</span>
+      <button class="step-del" data-create-step-del="${i}" title="删除步骤">✕</button>
+    </div>`).join('') || '<div style="color:var(--text-3);font-size:12px">暂无步骤</div>';
+  els.createSteps.querySelectorAll('[data-create-step-del]').forEach((b) =>
+    b.addEventListener('click', () => {
+      createSteps.splice(+b.dataset.createStepDel, 1);
+      renderCreateSteps();
+    }));
 }
 
 function closeCreateModal() { els.createModal.classList.add('hidden'); }
@@ -1083,17 +1325,21 @@ function closeCreateModal() { els.createModal.classList.add('hidden'); }
 function confirmCreate() {
   const title = els.createTitle.value.trim();
   if (!title) { toast('请填写任务标题', 'error'); els.createTitle.focus(); return; }
-  createTask({
+  const t = createTask({
     title,
     listId: els.createList.value || null,
     dueDate: els.createDue.value || null,
     dueTime: els.createDueTime.value || null,
+    dueEndTime: els.createDueTimeEnd.value || null,
     reminderAt: els.createReminder.value || null,
     repeatType: els.createRepeat.value || 'NONE',
     important: els.createImportant.checked,
     myDayDate: els.createMyday.checked ? todayStr() : null,
     notes: els.createNotes.value || null,
   });
+  // 草稿步骤随任务一起创建（与详情面板的步骤一致）
+  createSteps.forEach((stepTitle) => addStep(t.id, stepTitle));
+  createSteps = [];
   closeCreateModal();
   renderAll();
   toast('任务已创建', 'success');
@@ -1261,8 +1507,40 @@ function bindEvents() {
     }));
   document.addEventListener('click', () => els.sortMenu.classList.add('hidden'));
 
+  // 点击详情面板以外的空白处隐藏详情；可交互元素（任务行/日历块/按钮/输入等）与弹窗内不触发
+  document.addEventListener('click', (e) => {
+    if (!state.selectedTaskId) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#detail-panel')) return;
+    if (t.closest('button, input, select, textarea, a, label, #toast, .task-item, .suggestion-item, .cal-chip, .week-task, .cal-cell, .week-slot, .week-allday-cell, .modal-mask, .dropdown-menu, .filter-chip, .nav-item, .list-row, .folder-title, .proto-bar')) return;
+    state.selectedTaskId = null;
+    renderAll();
+  });
+
   // 清除已完成
   els.btnClearCompleted.addEventListener('click', clearCompleted);
+
+  // 周视图拖选时段：移动扩展选区，松开按区间创建（区间换算成开始/结束时间预填弹窗）
+  document.addEventListener('mousemove', (e) => {
+    if (!weekSel) return;
+    const rows = document.querySelector('.week-rows');
+    if (!rows) { weekSel = null; return; }
+    const rect = rows.getBoundingClientRect();
+    weekSel.cur = Math.max(0, Math.min(23, Math.floor((e.clientY - rect.top) / WEEK_ROW_H)));
+    paintWeekSelect();
+  });
+  document.addEventListener('mouseup', () => {
+    if (!weekSel) return;
+    const sel = weekSel;
+    weekSel = null;
+    clearWeekSelect();
+    const from = Math.min(sel.anchor, sel.cur);
+    const to = Math.max(sel.anchor, sel.cur);
+    const start = `${String(from).padStart(2, '0')}:00`;
+    const end = to >= 23 ? '23:59' : `${String(to + 1).padStart(2, '0')}:00`;
+    openCreateModal(sel.date, start, end);
+  });
 
   // 快速添加：智能语法预览 + 模拟创建（原型内模拟解析日期+时间）
   els.quickAdd.addEventListener('keydown', (e) => {
@@ -1297,7 +1575,17 @@ function bindEvents() {
       els.parsePreview.classList.add('hidden');
     }
   });
-  els.btnQuickDetail.addEventListener('click', openCreateModal);
+  // 详细 ⚙：把快速添加栏已输入的标题带入创建弹窗（草稿随之从输入栏移除，避免之后回车重复创建）
+  els.btnQuickDetail.addEventListener('click', () => {
+    const draft = els.quickAdd.value.trim();
+    openCreateModal();
+    if (draft) {
+      els.createTitle.value = draft;
+      els.quickAdd.value = '';
+      els.parsePreview.classList.add('hidden');
+      els.createTitle.focus();
+    }
+  });
 
   // 弹窗：新建任务
   els.createModalClose.addEventListener('click', closeCreateModal);
@@ -1305,6 +1593,16 @@ function bindEvents() {
   els.createConfirm.addEventListener('click', confirmCreate);
   els.createModal.addEventListener('click', (e) => { if (e.target === els.createModal) closeCreateModal(); });
   els.createTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmCreate(); } });
+  // 创建弹窗内添加步骤（回车添加，✕ 删除；不触发“创建任务”）
+  els.createStepInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = els.createStepInput.value.trim();
+    if (!v) return;
+    createSteps.push(v);
+    els.createStepInput.value = '';
+    renderCreateSteps();
+  });
 
   // 弹窗：清单编辑
   els.listModalClose.addEventListener('click', () => els.listModal.classList.add('hidden'));
@@ -1321,19 +1619,21 @@ function bindEvents() {
   els.folderModal.addEventListener('click', (e) => { if (e.target === els.folderModal) els.folderModal.classList.add('hidden'); });
   els.btnNewFolder.addEventListener('click', () => openFolderModal(null));
 
-  // 弹窗：设置（用户信息 / API Key 设置）
+  // 弹窗：设置（左侧导航切换 用户信息 / API Key 设置）
   els.btnSettings.addEventListener('click', openSettingsModal);
   els.settingsModalClose.addEventListener('click', closeSettingsModal);
-  els.settingsClose.addEventListener('click', closeSettingsModal);
+  els.settingsTabAccount.addEventListener('click', () => switchSettingsTab('account'));
+  els.settingsTabApikey.addEventListener('click', () => switchSettingsTab('apikey'));
   els.apikeyCreate.addEventListener('click', createApiKey);
   els.apikeyName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createApiKey(); } });
   els.settingsModal.addEventListener('click', (e) => { if (e.target === els.settingsModal) closeSettingsModal(); });
   els.btnCopyKey.addEventListener('click', copyApiKey);
 
-  // Escape 关闭所有弹窗
+  // Escape 关闭所有弹窗与详情面板
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     [els.createModal, els.listModal, els.folderModal, els.settingsModal].forEach((m) => m.classList.add('hidden'));
+    if (state.selectedTaskId) { state.selectedTaskId = null; renderAll(); }
   });
 
   // 主题切换（右上角图标，三态循环）
@@ -1373,6 +1673,10 @@ function bindEvents() {
   els.detailDueTime.addEventListener('change', () => {
     const t = selectedTask();
     if (t) { t.dueTime = els.detailDueTime.value || null; touch(t); renderAll(); }
+  });
+  els.detailDueTimeEnd.addEventListener('change', () => {
+    const t = selectedTask();
+    if (t) { t.dueEndTime = els.detailDueTimeEnd.value || null; touch(t); renderAll(); }
   });
   els.detailReminder.addEventListener('change', () => {
     const t = selectedTask();

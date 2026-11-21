@@ -83,8 +83,8 @@ curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 |---|---|---|
 | `list_folders` | 无 | 我的分组（id、名称、排序权重） |
 | `list_lists` | 无 | 我的清单（id、名称、folderId、颜色、图标） |
-| `list_tasks` | `listId?`、`view?`、`q?`、`sort?` | 任务列表。`view`：`myday`/`important`/`planned`/`all`/`completed`/`trash`；`sort`：`smart`(默认)/`due`/`importance`/`alpha`/`created`/`manual` |
-| `get_task` | `id`（必填） | 任务详情：标题、备注、截止/提醒、重要、我的一天、完成状态、重复规则、步骤、附件数 |
+| `list_tasks` | `listId?`、`view?`、`from?`、`to?`、`q?`、`sort?` | 任务列表。`view`：`myday`/`important`/`planned`/`all`/`completed`/`trash`/`calendar`（需 `from`+`to`，YYYY-MM-DD 闭区间，含已完成）；`sort`：`smart`(默认)/`due`/`importance`/`alpha`/`created`/`manual` |
+| `get_task` | `id`（必填） | 任务详情：标题、备注、截止/任务时间/提醒、重要、我的一天、完成状态、重复规则、步骤、附件数 |
 
 ### 创建类
 
@@ -92,9 +92,9 @@ curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 |---|---|---|
 | `create_folder` | `name`（必填，≤128）、`sortOrder?` | 创建分组，返回新分组（`id` 可用于 `create_list`） |
 | `create_list` | `name`（必填，≤128）、`folderId?`、`color?`、`icon?` | 创建清单，返回新清单（`id` 可用于 `create_task`） |
-| `create_task` | `title`（必填，≤512）、`listId?`、`notes?`、`dueDate?`、`reminderAt?`、`important?`、`myDayDate?`、`repeatType?`、`repeatInterval?`、`sortOrder?`、`steps?` | 创建任务，返回任务全字段 |
+| `create_task` | `title`（必填，≤512）、`listId?`、`notes?`、`dueDate?`、`dueTime?`、`dueEndTime?`、`reminderAt?`、`important?`、`myDayDate?`、`repeatType?`、`repeatInterval?`、`sortOrder?`、`steps?` | 创建任务，返回任务全字段 |
 
-日期格式：`dueDate`/`myDayDate` 为 `YYYY-MM-DD`，`reminderAt` 为 `YYYY-MM-DDTHH:mm`。`repeatType` 取 `NONE`/`DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`，`repeatInterval` 为间隔（默认 1）。`steps` 为 `[{"title": "...", "completed": false}]` 数组，**全量替换语义**（与 Web 端一致）。
+日期格式：`dueDate`/`myDayDate` 为 `YYYY-MM-DD`，`dueTime`/`dueEndTime` 为 `HH:mm`（结束需晚于开始；`dueTime` 空 = 全天任务），`reminderAt` 为 `YYYY-MM-DDTHH:mm`。`repeatType` 取 `NONE`/`DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`，`repeatInterval` 为间隔（默认 1）。`steps` 为 `[{"title": "...", "completed": false}]` 数组，**全量替换语义**（与 Web 端一致）。
 
 任务字段与 REST API 完全一致，详见 [API.md](API.md)。
 

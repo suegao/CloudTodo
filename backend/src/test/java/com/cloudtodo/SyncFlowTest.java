@@ -96,9 +96,13 @@ class SyncFlowTest extends ApiTestBase {
         String taskId = UUID.randomUUID().toString();
         String stepId = UUID.randomUUID().toString();
 
+        Map<String, Object> task = taskUpsert(taskId, listId, "同步任务", false, now);
+        task.put("dueDate", "2099-05-10");
+        task.put("dueTime", "09:00");
+        task.put("dueEndTime", "11:30");
         push(auth, Map.of(
                 "lists", List.of(listUpsert(listId, "同步清单", false, now)),
-                "tasks", List.of(taskUpsert(taskId, listId, "同步任务", false, now)),
+                "tasks", List.of(task),
                 "steps", List.of(stepUpsert(stepId, taskId, "同步步骤", false, now))));
 
         mockMvc.perform(get("/api/sync/changes?since=epoch").header("Authorization", auth))
@@ -106,6 +110,8 @@ class SyncFlowTest extends ApiTestBase {
                 .andExpect(jsonPath("$.serverTime").isNotEmpty())
                 .andExpect(jsonPath("$.lists[?(@.id == '" + listId + "')]").exists())
                 .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')]").exists())
+                .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].dueTime").value("09:00"))
+                .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].dueEndTime").value("11:30"))
                 .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].steps[?(@.id == '" + stepId + "')]").exists())
                 .andExpect(jsonPath("$.steps[?(@.id == '" + stepId + "')]").exists());
     }

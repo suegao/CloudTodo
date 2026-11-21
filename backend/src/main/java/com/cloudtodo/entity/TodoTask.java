@@ -37,6 +37,7 @@ import java.time.LocalTime;
 @SuperBuilder
 public class TodoTask extends BaseEntity {
 
+    /** 所属用户（数据按用户隔离的归属方） */
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
@@ -46,9 +47,11 @@ public class TodoTask extends BaseEntity {
     @JoinColumn(name = "list_id")
     private TodoList list;
 
+    /** 任务标题 */
     @Column(nullable = false)
     private String title;
 
+    /** 备注（富文本纯文本，最长 4000 字符），可空 */
     @Column(length = 4000)
     private String notes;
 
@@ -71,11 +74,14 @@ public class TodoTask extends BaseEntity {
     /** 加入“我的一天”的日期；为 null 表示不在我的一天中 */
     private LocalDate myDayDate;
 
+    /** 是否已完成 */
     @Column(nullable = false)
     private boolean completed;
 
+    /** 完成时间（Unix 时间戳，秒）；未完成为 null */
     private Instant completedAt;
 
+    /** 重复规则类型 */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private RepeatType repeatType;

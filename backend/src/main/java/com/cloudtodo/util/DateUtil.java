@@ -3,6 +3,7 @@ package com.cloudtodo.util;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 
 /**
@@ -13,6 +14,7 @@ public final class DateUtil {
     private DateUtil() {
     }
 
+    /** 解析日期：兼容带时间后缀/超长串，非法值抛 IllegalArgumentException */
     public static LocalDate parseDate(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -32,6 +34,7 @@ public final class DateUtil {
         }
     }
 
+    /** 解析日期时间：纯日期取当天零点，容忍时区后缀与秒位缺失，非法值抛异常 */
     public static LocalDateTime parseDateTime(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -49,6 +52,22 @@ public final class DateUtil {
             return LocalDateTime.parse(v);
         } catch (DateTimeParseException e) {
             throw new IllegalArgumentException("日期时间格式不正确: " + value);
+        }
+    }
+
+    /** 解析时间字符串（宽松接受 "HH:mm" / "HH:mm:ss"），null/空白返回 null */
+    public static LocalTime parseTime(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        try {
+            if (v.length() == 5) {
+                v = v + ":00";
+            }
+            return LocalTime.parse(v);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("时间格式不正确: " + value);
         }
     }
 

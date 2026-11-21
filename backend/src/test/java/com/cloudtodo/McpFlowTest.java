@@ -133,15 +133,18 @@ class McpFlowTest extends ApiTestBase {
         Assertions.assertEquals(folderId, list.path("folderId").asText());
         Assertions.assertEquals("#FF8C00", list.path("color").asText());
 
-        // 创建任务（带步骤 + 截止日期 + 星标）
+        // 创建任务（带步骤 + 截止日期 + 任务时间 + 星标）
         JsonNode task = toolResult(token, session, """
                 {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{
                 "name":"create_task","arguments":{
                 "title":"MCP创建的任务","listId":"%s","notes":"备注","dueDate":"2026-12-01",
+                "dueTime":"09:30","dueEndTime":"11:00",
                 "important":true,"steps":[{"title":"步骤一"},{"title":"步骤二","completed":true}]}}}"""
                 .formatted(listId));
         String taskId = task.path("id").asText();
         Assertions.assertEquals("MCP创建的任务", task.path("title").asText());
+        Assertions.assertEquals("09:30", task.path("dueTime").asText());
+        Assertions.assertEquals("11:00", task.path("dueEndTime").asText());
         Assertions.assertEquals(2, task.path("steps").size());
         Assertions.assertTrue(task.path("important").asBoolean());
 

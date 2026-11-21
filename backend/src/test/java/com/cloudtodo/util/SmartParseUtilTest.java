@@ -19,6 +19,7 @@ class SmartParseUtilTest {
         SmartParseUtil.ParsedTask p = SmartParseUtil.parse("买牛奶和面包", TODAY);
         assertEquals("买牛奶和面包", p.title());
         assertNull(p.dueDate());
+        assertNull(p.dueTime());
         assertNull(p.reminderAt());
         assertFalse(p.important());
         assertEquals("NONE", p.repeatType());
@@ -30,7 +31,8 @@ class SmartParseUtilTest {
     void tomorrowWithTimeAndFlags() {
         SmartParseUtil.ParsedTask p = SmartParseUtil.parse("明天下午3点开会 #工作 !", TODAY);
         assertEquals("2026-11-21", p.dueDate());
-        assertEquals("2026-11-21T15:00", p.reminderAt());
+        assertEquals("15:00", p.dueTime());
+        assertNull(p.reminderAt());
         assertTrue(p.important());
         assertEquals("工作", p.listName());
         assertEquals("开会", p.title());
@@ -66,7 +68,8 @@ class SmartParseUtilTest {
     void monthDayAndSlashDate() {
         SmartParseUtil.ParsedTask p = SmartParseUtil.parse("11月25日 9:30 面试", TODAY);
         assertEquals("2026-11-25", p.dueDate());
-        assertEquals("2026-11-25T09:30", p.reminderAt());
+        assertEquals("09:30", p.dueTime());
+        assertNull(p.reminderAt());
         assertEquals("面试", p.title());
 
         SmartParseUtil.ParsedTask p2 = SmartParseUtil.parse("12/25 聚会", TODAY);
@@ -81,13 +84,14 @@ class SmartParseUtilTest {
     void repeatRules() {
         SmartParseUtil.ParsedTask p = SmartParseUtil.parse("每天8点吃药", TODAY);
         assertEquals(RepeatType.DAILY.name(), p.repeatType());
-        // 提醒时间为 08:00；若今天已过则顺延明天（与运行时刻无关）
-        assertTrue(p.reminderAt().endsWith("T08:00"), "reminderAt=" + p.reminderAt());
+        // 任务时间 08:00（无截止日期时日期可能因“已过顺延”随运行时刻变化，这里只断言时间）
+        assertEquals("08:00", p.dueTime());
         assertEquals("吃药", p.title());
 
-        // 固定截止日期的提醒不受运行时刻影响
+        // 固定截止日期 + 时间
         SmartParseUtil.ParsedTask p2 = SmartParseUtil.parse("11月25日 8:00 复查", TODAY);
-        assertEquals("2026-11-25T08:00", p2.reminderAt());
+        assertEquals("2026-11-25", p2.dueDate());
+        assertEquals("08:00", p2.dueTime());
 
         assertEquals(RepeatType.WEEKLY.name(), SmartParseUtil.parse("每周买菜", TODAY).repeatType());
         assertEquals(RepeatType.MONTHLY.name(), SmartParseUtil.parse("每月还信用卡", TODAY).repeatType());
@@ -105,7 +109,8 @@ class SmartParseUtilTest {
     void passedTimeTodayRollsToTomorrow() {
         // 今晚 23:59 已过（以固定时间测试无法保证），用 0 点必然已过
         SmartParseUtil.ParsedTask p = SmartParseUtil.parse("0点夜宵", TODAY);
-        assertEquals(TODAY.plusDays(1).toString() + "T00:00", p.reminderAt());
+        assertEquals(TODAY.plusDays(1).toString(), p.dueDate());
+        assertEquals("00:00", p.dueTime());
     }
 
     @Test
@@ -123,7 +128,8 @@ class SmartParseUtilTest {
         assertTrue(p.important());
         assertTrue(p.myDay());
         assertNotNull(p.dueDate());
-        assertNotNull(p.reminderAt());
+        assertNotNull(p.dueTime());
+        assertNull(p.reminderAt());
         assertEquals("团队周会", p.title());
     }
 }

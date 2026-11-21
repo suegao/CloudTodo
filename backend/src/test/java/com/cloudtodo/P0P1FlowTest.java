@@ -55,7 +55,8 @@ class P0P1FlowTest extends ApiTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("开会"))
                 .andExpect(jsonPath("$.dueDate").value(LocalDate.now().plusDays(1).toString()))
-                .andExpect(jsonPath("$.reminderAt").value(LocalDate.now().plusDays(1) + "T15:00"))
+                .andExpect(jsonPath("$.dueTime").value("15:00"))
+                .andExpect(jsonPath("$.reminderAt").doesNotExist())
                 .andExpect(jsonPath("$.important").value(true))
                 .andExpect(jsonPath("$.listName").value("工作"));
     }

@@ -21,6 +21,7 @@ import com.cloudtodo.repository.TodoTaskRepository;
 import com.cloudtodo.util.CurrentUserService;
 import com.cloudtodo.util.DateUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +41,7 @@ import java.util.Optional;
  *       服务端按 updatedAt 做最后写入优先(LWW)：服务端版本更新时返回 conflicts，
  *       客户端重新拉取合并。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SyncService {
@@ -53,10 +55,17 @@ public class SyncService {
     private final CurrentUserService currentUserService;
     private final TaskMapper mapper;
 
+    /**
+     * 增量拉取：返回当前用户 updatedAt 晚于 since 的全部变更（含软删除），
+     * 任务内联全量步骤；响应 serverTime 为下次 pull 的水位线。
+     *
+     * @param sinceParam ISO8601 时间字符串；首次同步传 epoch 全量拉取
+     */
     @Transactional(readOnly = true)
     public SyncDtos.SyncChangesResponse pull(String sinceParam) {
         User user = currentUserService.get();
         Instant since = DateUtil.parseSince(sinceParam);
+        log.info("同步 pull 开始 userId={} since={}", user.getId(), since);
 
         List<TodoList> lists = listRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
         List<Folder> folders = folderRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
@@ -77,18 +86,30 @@ public class SyncService {
                 .map(t -> mapper.toDto(t, stepsByTask.getOrDefault(t.getId(), List.of()), 0))
                 .toList();
 
-        return new SyncDtos.SyncChangesResponse(
+        SyncDtos.SyncChangesResponse resp = new SyncDtos.SyncChangesResponse(
                 Instant.now(),
                 lists.stream().map(mapper::toDto).toList(),
                 folders.stream().map(mapper::toDto).toList(),
                 taskDtos,
                 steps.stream().map(mapper::toDto).toList(),
                 attachments.stream().map(a -> attachmentService.toDto(a, true)).toList());
+        log.info("同步 pull 完成 userId={} lists={} folders={} tasks={} steps={} attachments={} serverTime={}",
+                user.getId(), resp.lists().size(), resp.folders().size(), resp.tasks().size(),
+                resp.steps().size(), resp.attachments().size(), resp.serverTime());
+        return resp;
     }
 
+    /**
+     * 批量上报：按 分组→清单→任务→步骤 顺序应用（依赖引用先建），
+     * 每条按 updatedAt 做最后写入优先(LWW)，服务端版本更新或归属不符的条目进入 conflicts。
+     *
+     * @param req 客户端本地变更集合（客户端生成 UUID 主键）
+     */
     @Transactional
     public SyncDtos.PushResponse push(SyncDtos.PushRequest req) {
         User user = currentUserService.get();
+        log.info("同步 push 开始 userId={} folders={} lists={} tasks={} steps={}",
+                user.getId(), req.folders().size(), req.lists().size(), req.tasks().size(), req.steps().size());
         List<SyncDtos.ConflictItem> conflicts = new ArrayList<>();
 
         // 1. 分组（清单可能引用分组，先处理）
@@ -243,9 +264,14 @@ public class SyncService {
             }
         }
 
+        for (SyncDtos.ConflictItem c : conflicts) {
+            log.warn("同步 push 冲突 userId={} type={} id={} reason={}", user.getId(), c.type(), c.id(), c.reason());
+        }
+        log.info("同步 push 完成 userId={} 冲突 {} 条 serverTime={}", user.getId(), conflicts.size(), Instant.now());
         return new SyncDtos.PushResponse(Instant.now(), conflicts);
     }
 
+    /** 将上报项应用到已有/新建任务实体（软删除、字段全量覆盖、完成时间转换） */
     private void applyTask(TodoTask t, SyncDtos.TaskUpsert u, TodoList list) {
         t.setList(list);
         if (u.deleted()) {
@@ -255,6 +281,8 @@ public class SyncService {
             t.setTitle(u.title().trim());
             t.setNotes(u.notes());
             t.setDueDate(u.dueDate());
+            t.setDueTime(u.dueTime());
+            t.setDueEndTime(u.dueEndTime());
             t.setReminderAt(u.reminderAt());
             t.setImportant(u.important());
             t.setMyDayDate(u.myDayDate());
@@ -273,6 +301,7 @@ public class SyncService {
         return incomingUpdatedAt != null && incomingUpdatedAt.isBefore(storedUpdatedAt);
     }
 
+    /** 宽松解析重复类型：空白或非法值一律回退 NONE（同步协议容错，不抛异常） */
     private RepeatType parseRepeatLenient(String value) {
         if (value == null || value.isBlank()) {
             return RepeatType.NONE;
@@ -284,6 +313,7 @@ public class SyncService {
         }
     }
 
+    /** 空白判断（null 或全空白） */
     private boolean isBlank(String s) {
         return s == null || s.isBlank();
     }

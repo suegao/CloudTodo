@@ -9,6 +9,10 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * 任务数据访问接口。所有查询均带 userId 条件（数据按用户隔离），
+ * 增量同步查询统一以 updatedAt 水位线过滤。
+ */
 public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
 
     /**
@@ -31,6 +35,7 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
     List<TodoTask> findForView(String userId, String listId, boolean importantOnly, boolean myDayOnly,
                                boolean plannedOnly, Boolean completed, LocalDate today, String keyword);
 
+    /** 按 id + 所属用户精确查找（权限校验一体完成，查不到或非本人都返回 empty） */
     Optional<TodoTask> findByIdAndUserId(String id, String userId);
 
     /** 回收站：已删除且未彻底清除的任务 */
@@ -46,11 +51,17 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
             """)
     List<TodoTask> findSuggestions(String userId, LocalDate today);
 
+    /** 增量同步：updatedAt 晚于 since 的全部任务（含软删除，客户端据此同步删除） */
     List<TodoTask> findByUserIdAndUpdatedAtAfter(String userId, Instant since);
+
+    /** 日历视图：截止日期落在 [from, to] 区间内的任务（含已完成，按日期+开始时间+创建时间排序） */
+    List<TodoTask> findByUserIdAndDeletedFalseAndDueDateBetweenOrderByDueDateAscDueTimeAscCreatedAtAsc(
+            String userId, LocalDate from, LocalDate to);
 
     /** 已完成任务视图（“已完成”列表） */
     List<TodoTask> findByUserIdAndCompletedTrueAndDeletedFalseOrderByCompletedAtDesc(String userId);
 
+    /** 全量已完成任务（供彻底清除完成项等批量操作使用） */
     @Query("select t from TodoTask t where t.user.id = :userId and t.completed = true and t.deleted = false")
     List<TodoTask> findCompletedForUser(String userId);
 }

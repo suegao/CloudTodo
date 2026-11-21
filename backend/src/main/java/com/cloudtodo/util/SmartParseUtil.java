@@ -3,6 +3,7 @@ package com.cloudtodo.util;
 import com.cloudtodo.entity.RepeatType;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -15,27 +16,38 @@ import java.util.regex.Pattern;
  *   今天/明天/后天/大后天/N天后      → 截止日期
  *   周五/星期天/下周三               → 截止日期（即将到来的星期几）
  *   11月25日 / 11/25 / 11-25        → 截止日期
- *   9:30 / 9点 / 9点30 / 下午3点    → 提醒时间（默认今天或截止日期当天）
+ *   9:30 / 9点 / 9点30 / 下午3点    → 任务时间（落在 dueTime；无截止日期时默认今天，已过则顺延明天）
  *   每天/每周/每月/每年              → 重复规则
  *   ! 或 ！                          → 重要
  *   我的一天                         → 加入我的一天
  *   #清单名                          → 移动到指定清单（按名称匹配）
  *
- * 例："明天下午3点开会 #工作 !" → 截止明天、提醒15:00、清单"工作"、重要
+ * 例："明天下午3点开会 #工作 !" → 截止明天、任务时间15:00、清单"工作"、重要（不自动设置提醒）
  */
 public final class SmartParseUtil {
 
     private SmartParseUtil() {
     }
 
+    /** 解析结果（日期/时间为 ISO 字符串，可直接交给 TaskDto.TaskRequest） */
     public record ParsedTask(
+            /** 剔除语法标记后的任务标题 */
             String title,
+            /** 截止日期（YYYY-MM-DD），null = 未识别 */
             String dueDate,
+            /** 任务开始时间（HH:mm），null = 全天 */
+            String dueTime,
+            /** 提醒时间（当前语法不自动生成，恒为 null） */
             String reminderAt,
+            /** 是否命中 "!" 重要标记 */
             boolean important,
+            /** 重复类型（RepeatType 名称） */
             String repeatType,
+            /** 重复间隔（当前固定为 1） */
             Integer repeatInterval,
+            /** "#清单名" 命中的清单名称，null = 未指定 */
             String listName,
+            /** 是否命中"我的一天" */
             boolean myDay
     ) {
     }
@@ -61,13 +73,20 @@ public final class SmartParseUtil {
     private static final Pattern P_MYDAY = Pattern.compile("我的一天");
     private static final Pattern P_LIST = Pattern.compile("#([^#\\s]+)");
 
+    /** 解析快速添加文本（以当天为基准日；测试请用带 today 参数的重载固定日期） */
     public static ParsedTask parse(String input) {
         return parse(input, LocalDate.now());
     }
 
+    /**
+     * 解析快速添加文本（语法规格见类注释），按 重复→旗标→清单→日期→时间 顺序提取并从标题中剔除。
+     *
+     * @param input 用户输入的原始文本
+     * @param today 基准日（相对日期"明天"等以此计算）
+     */
     public static ParsedTask parse(String input, LocalDate today) {
         if (input == null || input.isBlank()) {
-            return new ParsedTask("", null, null, false, "NONE", 1, null, false);
+            return new ParsedTask("", null, null, null, false, "NONE", 1, null, false);
         }
         String text = input.trim();
         LocalDate due = null;
@@ -137,8 +156,8 @@ public final class SmartParseUtil {
             text = remove(text, m);
         }
 
-        // ---- 提醒时间 ----
-        String reminderAt = null;
+        // ---- 任务时间（落入 dueTime；不自动设置提醒，提醒在详情面板单独设置） ----
+        String dueTime = null;
         if ((m = find(P_TIME, text)) != null) {
             int hour;
             int minute;
@@ -154,16 +173,19 @@ public final class SmartParseUtil {
                 } else if (meridian != null && (meridian.contains("上午") || meridian.contains("早上")) && hour == 12) {
                     hour = 0;
                 }
-                if (hour > 23) hour = 23;
-                if (minute > 59) minute = 59;
             }
+            hour = Math.min(hour, 23);
+            minute = Math.min(minute, 59);
             LocalDate base = due != null ? due : today;
-            // 今天的时间已过则顺延到明天（提醒不应指向过去）
-            if (due == null && java.time.LocalDateTime.of(base, java.time.LocalTime.of(hour, minute))
+            // 今天且时间已过则顺延到明天（任务时间不应指向过去）
+            if (due == null && java.time.LocalDateTime.of(base, LocalTime.of(hour, minute))
                     .isBefore(java.time.LocalDateTime.now())) {
                 base = base.plusDays(1);
             }
-            reminderAt = base.atTime(hour, minute).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+            if (due == null) {
+                due = base;
+            }
+            dueTime = LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern("HH:mm"));
             text = remove(text, m);
         }
 
@@ -174,7 +196,8 @@ public final class SmartParseUtil {
         return new ParsedTask(
                 title,
                 due == null ? null : due.format(DateTimeFormatter.ISO_LOCAL_DATE),
-                reminderAt,
+                dueTime,
+                null,
                 important,
                 repeat.name(),
                 repeat == RepeatType.NONE ? 1 : 1,
@@ -182,15 +205,18 @@ public final class SmartParseUtil {
                 myDay);
     }
 
+    /** 在文本中查找第一个匹配，无匹配返回 null */
     private static Matcher find(Pattern p, String text) {
         Matcher m = p.matcher(text);
         return m.find() ? m : null;
     }
 
+    /** 从标题中剔除命中的语法片段（以空格占位，避免单词粘连） */
     private static String remove(String text, Matcher m) {
         return text.substring(0, m.start()) + " " + text.substring(m.end());
     }
 
+    /** 中文星期字转 DayOfWeek 序号（1=周一 … 7=周日，兼容数字写法） */
     private static int weekdayIndex(String s) {
         return switch (s) {
             case "一", "1" -> 1;
@@ -203,6 +229,7 @@ public final class SmartParseUtil {
         };
     }
 
+    /** 解析"月日"为未来最近的日期（今年已过顺延明年；非法月日回退 today） */
     private static LocalDate resolveMonthDay(LocalDate today, int month, int day) {
         int y = today.getYear();
         LocalDate candidate;
@@ -236,6 +263,7 @@ public final class SmartParseUtil {
     public static String describe(ParsedTask p) {
         StringBuilder sb = new StringBuilder();
         if (p.dueDate() != null) sb.append("截止 ").append(p.dueDate()).append(" ");
+        if (p.dueTime() != null) sb.append("时间 ").append(p.dueTime()).append(" ");
         if (p.reminderAt() != null) sb.append("提醒 ").append(p.reminderAt()).append(" ");
         if (p.important()) sb.append("重要 ");
         if (p.myDay()) sb.append("我的一天 ");

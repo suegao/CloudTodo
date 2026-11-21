@@ -3,6 +3,7 @@ package com.cloudtodo.dto;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 /**
@@ -15,7 +16,7 @@ public final class SyncDtos {
     private SyncDtos() {
     }
 
-    /** 拉取变更响应 */
+    /** 拉取变更响应：serverTime 为本次水位线，客户端下次 pull 以此作为 since */
     public record SyncChangesResponse(Instant serverTime,
                                       List<ListDto> lists,
                                       List<FolderDto> folders,
@@ -38,20 +39,25 @@ public final class SyncDtos {
         }
     }
 
+    /** 清单上报项：deleted=true 表示软删除，updatedAt 参与服务端 LWW 判定 */
     public record ListUpsert(String id, String name, boolean deleted, Instant updatedAt,
                              String folderId, String color, String icon) {
     }
 
+    /** 分组上报项 */
     public record FolderUpsert(String id, String name, Double sortOrder, boolean deleted, Instant updatedAt) {
     }
 
+    /** 任务上报项；日期字段为结构化类型（客户端本地已解析完成） */
     public record TaskUpsert(String id, String listId, String title, String notes,
-                             LocalDate dueDate, LocalDateTime reminderAt,
+                             LocalDate dueDate, LocalTime dueTime, LocalTime dueEndTime,
+                             LocalDateTime reminderAt,
                              boolean important, LocalDate myDayDate, boolean completed,
                              String repeatType, Integer repeatInterval, Double sortOrder,
                              boolean deleted, Instant updatedAt) {
     }
 
+    /** 步骤上报项；taskId 必须已同步存在，否则整条拒绝 */
     public record StepUpsert(String id, String taskId, String title, boolean completed,
                              Double sortOrder, boolean deleted, Instant updatedAt) {
     }
@@ -60,6 +66,7 @@ public final class SyncDtos {
     public record PushResponse(Instant serverTime, List<ConflictItem> conflicts) {
     }
 
+    /** 单条冲突：type 为实体类型（folder/list/task/step），reason 为拒绝原因 */
     public record ConflictItem(String type, String id, String reason) {
     }
 }
