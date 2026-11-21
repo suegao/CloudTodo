@@ -50,7 +50,8 @@ object ServiceLocator {
         }
 
     val repository: TodoRepository by lazy {
-        TodoRepository(api, database, settings, application)
+        // 传 provider 而非实例：rebuildApi() 后仓库始终取当前 ApiService
+        TodoRepository({ api }, database, settings, application)
     }
 
     fun init(app: Application) {

@@ -58,13 +58,18 @@ data class SmartListCounts(
  * 仓库层：Room 本地缓存 + REST/同步协议。
  * 本地修改一律先落库（打 dirty 标记 + updatedAt 水位）再触发后台推送；
  * 拉取按 LWW 合并：本地有未推送修改且不旧于服务端时保留本地，否则以服务端为准。
+ *
+ * @param apiProvider 每次访问时取当前 ApiService——登录页切换地址会重建 Retrofit 实例，
+ *   不能在构造时固化引用（否则重建后仍打到旧地址）
  */
 class TodoRepository(
-    private val api: ApiService,
+    private val apiProvider: () -> ApiService,
     private val db: AppDatabase,
     private val settings: SettingsStore,
     private val application: Context,
 ) {
+
+    private val api: ApiService get() = apiProvider()
 
     private val jsonLenient = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
