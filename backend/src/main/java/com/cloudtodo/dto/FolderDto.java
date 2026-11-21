@@ -9,8 +9,11 @@ import java.time.Instant;
 public record FolderDto(String id, String name, Double sortOrder, boolean deleted,
                         Instant createdAt, Instant updatedAt) {
 
+    /** 新建/更新分组请求 */
     public record FolderRequest(
+            /** 分组名称 */
             @NotBlank(message = "分组名称不能为空") @Size(max = 128, message = "分组名称最长 128 字符") String name,
+            /** 分组排序权重 */
             Double sortOrder
     ) {
     }

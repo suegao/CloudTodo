@@ -59,6 +59,7 @@ public class McpSessionService {
         }
     }
 
+    /** 会话是否已超过 TTL */
     private boolean isExpired(Session session) {
         return session.createdAt().isBefore(Instant.now().minus(TTL));
     }
@@ -69,6 +70,7 @@ public class McpSessionService {
         sessions.values().removeIf(s -> s.createdAt().isBefore(deadline));
     }
 
+    /** 会话记录：绑定用户与创建时间 */
     private record Session(String userId, Instant createdAt) {
     }
 }

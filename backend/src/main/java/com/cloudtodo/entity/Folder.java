@@ -24,10 +24,12 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder
 public class Folder extends BaseEntity {
 
+    /** 所属用户（数据按用户隔离的归属方） */
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    /** 分组名称 */
     @Column(nullable = false)
     private String name;
 

@@ -18,6 +18,7 @@ public class SystemController {
 
     private final StorageService storageService;
 
+    /** 查询当前生效的存储模式（LOCAL / MINIO） */
     @GetMapping("/storage-info")
     public Map<String, Object> storageInfo() {
         return Map.of(

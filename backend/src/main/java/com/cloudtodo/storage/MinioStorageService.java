@@ -23,9 +23,12 @@ import java.util.concurrent.TimeUnit;
 public class MinioStorageService implements StorageService {
 
     private final MinioClient client;
+    /** 存储桶名 */
     private final String bucket;
+    /** 服务地址（仅用于 describe 展示） */
     private final String endpoint;
 
+    /** 初始化时校验连通性并确保 bucket 存在，失败即启动失败（快速暴露配置问题） */
     public MinioStorageService(MinioClient client, StorageProperties properties) {
         this.client = client;
         this.bucket = properties.getMinio().getBucket();
@@ -37,6 +40,7 @@ public class MinioStorageService implements StorageService {
         }
     }
 
+    /** 检查 bucket 是否存在，不存在则自动创建 */
     private void ensureBucket() throws Exception {
         boolean exists = client.bucketExists(BucketExistsArgs.builder().bucket(bucket).build());
         if (!exists) {

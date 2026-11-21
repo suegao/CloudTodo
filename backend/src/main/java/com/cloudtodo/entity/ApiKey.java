@@ -32,6 +32,7 @@ import java.time.Instant;
 @SuperBuilder
 public class ApiKey extends BaseEntity {
 
+    /** 所属用户（数据按用户隔离的归属方） */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;

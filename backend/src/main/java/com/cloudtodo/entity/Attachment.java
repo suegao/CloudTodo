@@ -30,10 +30,12 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder
 public class Attachment extends BaseEntity {
 
+    /** 所属任务 */
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "task_id", nullable = false)
     private TodoTask task;
 
+    /** 所属用户（数据按用户隔离的归属方） */
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
@@ -42,8 +44,10 @@ public class Attachment extends BaseEntity {
     @Column(nullable = false)
     private String originalName;
 
+    /** MIME 类型（如 image/png），未知时为 application/octet-stream */
     private String contentType;
 
+    /** 文件大小（字节） */
     private long size;
 
     /** 存储类型: LOCAL / MINIO */

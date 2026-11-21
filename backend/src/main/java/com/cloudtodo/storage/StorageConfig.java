@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties(StorageProperties.class)
 public class StorageConfig {
 
+    /** MinIO 客户端（仅 storage.type=minio 时装配） */
     @Bean
     @ConditionalOnProperty(name = "storage.type", havingValue = "minio")
     public MinioClient minioClient(StorageProperties properties) {
@@ -25,12 +26,14 @@ public class StorageConfig {
                 .build();
     }
 
+    /** MinIO 存储实现（仅 storage.type=minio 时装配） */
     @Bean
     @ConditionalOnProperty(name = "storage.type", havingValue = "minio")
     public StorageService minioStorageService(MinioClient minioClient, StorageProperties properties) {
         return new MinioStorageService(minioClient, properties);
     }
 
+    /** 本地磁盘存储实现（默认，storage.type 未配置或为 local 时装配） */
     @Bean
     @ConditionalOnProperty(name = "storage.type", havingValue = "local", matchIfMissing = true)
     public StorageService localStorageService(StorageProperties properties) {

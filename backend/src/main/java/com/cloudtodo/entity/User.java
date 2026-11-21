@@ -23,11 +23,14 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder
 public class User extends BaseEntity {
 
+    /** 登录邮箱（唯一） */
     @Column(nullable = false, unique = true)
     private String email;
 
+    /** BCrypt 密码哈希，明文不落库 */
     @Column(nullable = false)
     private String passwordHash;
 
+    /** 显示昵称，可空（为空时前端取邮箱前缀展示） */
     private String displayName;
 }

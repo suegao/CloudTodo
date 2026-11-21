@@ -24,16 +24,19 @@ public class AuthController {
 
     private final AuthService authService;
 
+    /** 注册新账号（邮箱重复返回 409；成功直接返回登录态） */
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest req) {
         return ResponseEntity.ok(authService.register(req));
     }
 
+    /** 登录（凭据错误统一返回 401「邮箱或密码错误」） */
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req) {
         return ResponseEntity.ok(authService.login(req));
     }
 
+    /** 获取当前登录用户信息 */
     @GetMapping("/me")
     public UserDto me() {
         return authService.me();

@@ -29,16 +29,19 @@ public class ApiKeyController {
 
     private final ApiKeyService apiKeyService;
 
+    /** 创建 API Key（明文仅本次返回，每用户上限 10 个） */
     @PostMapping
     public ResponseEntity<ApiKeyCreatedDto> create(@Valid @RequestBody CreateKeyRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(apiKeyService.create(req.name()));
     }
 
+    /** 当前用户的 Key 列表（仅展示前缀） */
     @GetMapping
     public List<ApiKeyDto> list() {
         return apiKeyService.list();
     }
 
+    /** 吊销 Key（软删除，立即失效） */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> revoke(@PathVariable String id) {
         apiKeyService.revoke(id);

@@ -161,6 +161,7 @@ public class McpController {
                 .body(write(jsonRpc(id, "result", result)));
     }
 
+    /** 工具调用分发：校验工具名后委托 McpToolHandlers，业务错误以 isError 结果返回 */
     private ResponseEntity<String> callTool(Object id, JsonNode params, User user)
             throws JsonProcessingException {
         String toolName = params.path("name").asText(null);
@@ -189,15 +190,18 @@ public class McpController {
 
     // ==================== JSON-RPC 报文构造 ====================
 
+    /** 构造 JSON-RPC 成功响应（HTTP 200 + result） */
     private ResponseEntity<String> jsonRpcResult(Object id, Object result) throws JsonProcessingException {
         return json(200, jsonRpc(id, "result", result));
     }
 
+    /** 构造 JSON-RPC 错误响应（协议层错误仍走 HTTP 200 + error 对象） */
     private ResponseEntity<String> jsonRpcError(Object id, int code, String message)
             throws JsonProcessingException {
         return json(200, jsonRpc(id, "error", Map.of("code", code, "message", message)));
     }
 
+    /** 组装 JSON-RPC 2.0 信封（jsonrpc + id + result/error 之一） */
     private Map<String, Object> jsonRpc(Object id, String key, Object value) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("jsonrpc", "2.0");
@@ -214,12 +218,14 @@ public class McpController {
         return result;
     }
 
+    /** 按状态码输出 JSON 响应（统一 UTF-8） */
     private ResponseEntity<String> json(int status, Object body) throws JsonProcessingException {
         return ResponseEntity.status(status)
                 .contentType(JSON_UTF8)
                 .body(write(body));
     }
 
+    /** 序列化为 JSON 文本 */
     private String write(Object value) throws JsonProcessingException {
         return objectMapper.writeValueAsString(value);
     }

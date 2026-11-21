@@ -31,7 +31,9 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
 
+    /** Web 登录凭据对应角色（全部鉴权接口可用） */
     public static final String ROLE_USER = "ROLE_USER";
+    /** API Key 凭据对应角色（仅 /mcp/** 可用） */
     public static final String ROLE_APIKEY = "ROLE_APIKEY";
 
     private static final String API_KEY_PREFIX = "ctk_";
@@ -40,6 +42,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final ApiKeyService apiKeyService;
 
+    /** 每请求识别凭据类型并注入认证上下文；任何认证异常静默清空上下文（交给授权层返回 401） */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
@@ -69,11 +72,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         return request.getHeader("X-Api-Key");
     }
 
+    /** API Key 认证：哈希比对命中后以 ROLE_APIKEY 注入上下文 */
     private void authenticateApiKey(HttpServletRequest request, String rawKey) {
         Optional<ApiKey> found = apiKeyService.authenticate(rawKey);
         found.ifPresent(key -> setAuthentication(request, key.getUser(), ROLE_APIKEY));
     }
 
+    /** JWT 认证：校验签名与有效期，按 uid 加载用户后以 ROLE_USER 注入上下文 */
     private void authenticateJwt(HttpServletRequest request, String token) {
         if (!jwtService.isValid(token)) {
             return;
@@ -83,6 +88,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 .ifPresent(user -> setAuthentication(request, user, ROLE_USER));
     }
 
+    /** 组装 UsernamePasswordAuthenticationToken 并写入 SecurityContext（principal 为 User 实体） */
     private void setAuthentication(HttpServletRequest request, User user, String role) {
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                 user, null, List.of(new SimpleGrantedAuthority(role)));

@@ -28,21 +28,25 @@ public class TodoListController {
     private final TodoListService listService;
     private final TodoTaskService taskService;
 
+    /** 当前用户的清单列表 */
     @GetMapping
     public List<ListDto> list() {
         return listService.listForCurrentUser();
     }
 
+    /** 创建清单（folderId 非空时校验分组归属） */
     @PostMapping
     public ListDto create(@Valid @RequestBody ListDto.ListRequest req) {
         return listService.create(req);
     }
 
+    /** 更新清单（PUT 覆盖语义：名称/分组/颜色/图标全量覆盖） */
     @PutMapping("/{id}")
     public ListDto rename(@PathVariable String id, @Valid @RequestBody ListDto.ListRequest req) {
         return listService.rename(id, req);
     }
 
+    /** 删除清单（软删除，经同步传播） */
     @DeleteMapping("/{id}")
     public void delete(@PathVariable String id) {
         listService.delete(id);

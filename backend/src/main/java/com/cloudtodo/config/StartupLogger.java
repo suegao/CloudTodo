@@ -19,6 +19,7 @@ public class StartupLogger {
     private final StorageService storageService;
     private final Environment environment;
 
+    /** 应用就绪后输出访问入口与运行环境信息横幅 */
     @EventListener(ApplicationReadyEvent.class)
     public void logStartupInfo() {
         String port = environment.getProperty("server.port", "8080");

@@ -12,6 +12,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class CloudTodoApplication {
 
+    /** Spring Boot 启动入口 */
     public static void main(String[] args) {
         SpringApplication.run(CloudTodoApplication.class, args);
     }

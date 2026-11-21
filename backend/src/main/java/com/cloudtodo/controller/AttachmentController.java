@@ -34,6 +34,7 @@ public class AttachmentController {
     private final AttachmentService attachmentService;
     private final StorageService storageService;
 
+    /** 上传附件到指定任务（单文件字段名 file，上限 200MB） */
     @PostMapping("/api/tasks/{taskId}/attachments")
     public ResponseEntity<AttachmentDto> upload(@PathVariable String taskId,
                                                 @RequestParam("file") MultipartFile file) throws Exception {
@@ -41,11 +42,13 @@ public class AttachmentController {
         return ResponseEntity.ok(dto);
     }
 
+    /** 任务的附件列表 */
     @GetMapping("/api/tasks/{taskId}/attachments")
     public List<AttachmentDto> list(@PathVariable String taskId) {
         return attachmentService.listForTask(taskId);
     }
 
+    /** 流式下载附件（Content-Disposition 带原始文件名，中文经 UTF-8 编码） */
     @GetMapping("/api/attachments/{id}/download")
     public ResponseEntity<Resource> download(@PathVariable String id) throws Exception {
         Attachment attachment = attachmentService.getForDownload(id);
@@ -61,6 +64,7 @@ public class AttachmentController {
         return builder.body(new InputStreamResource(in));
     }
 
+    /** 删除附件（软删除记录并尽力删除物理文件） */
     @DeleteMapping("/api/attachments/{id}")
     public void delete(@PathVariable String id) throws Exception {
         attachmentService.delete(id);

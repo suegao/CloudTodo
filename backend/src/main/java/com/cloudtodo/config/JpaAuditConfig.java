@@ -20,6 +20,7 @@ import java.util.Optional;
 @EnableJpaAuditing(auditorAwareRef = "auditorAware")
 public class JpaAuditConfig {
 
+    /** 审计人提供者：principal 为 User 时取其 id，否则（系统写库）填 SYSTEM */
     @Bean
     public AuditorAware<String> auditorAware() {
         return () -> {

@@ -8,6 +8,7 @@ import com.cloudtodo.repository.FolderRepository;
 import com.cloudtodo.repository.TodoListRepository;
 import com.cloudtodo.util.CurrentUserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,7 @@ import java.util.List;
 /**
  * 任务清单服务（增删改查、分组/颜色/图标，按当前登录用户隔离）。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TodoListService {
@@ -24,19 +26,24 @@ public class TodoListService {
     private final FolderRepository folderRepository;
     private final CurrentUserService currentUserService;
 
+    /** 当前用户的清单列表（最近更新在前） */
     @Transactional(readOnly = true)
     public List<ListDto> listForCurrentUser() {
         User user = currentUserService.get();
-        return listRepository.findByUserIdAndDeletedFalseOrderByUpdatedAtDesc(user.getId())
+        List<ListDto> result = listRepository.findByUserIdAndDeletedFalseOrderByUpdatedAtDesc(user.getId())
                 .stream()
                 .map(l -> new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted(),
                         l.getFolderId(), l.getColor(), l.getIcon()))
                 .toList();
+        log.info("查询清单列表 userId={} 返回 {} 条", user.getId(), result.size());
+        return result;
     }
 
+    /** 创建清单（folderId 非空时校验分组归属） */
     @Transactional
     public ListDto create(ListDto.ListRequest req) {
         User user = currentUserService.get();
+        log.info("创建清单 userId={} name={} folderId={}", user.getId(), req.name(), req.folderId());
         validateFolder(req.folderId(), user.getId());
         TodoList list = TodoList.builder()
                 .user(user)
@@ -47,27 +54,37 @@ public class TodoListService {
                 .deleted(false)
                 .build();
         list = listRepository.save(list);
-        return toDto(list);
+        ListDto dto = toDto(list);
+        log.info("创建清单完成 id={} name={}", dto.id(), dto.name());
+        return dto;
     }
 
+    /** 更新清单（PUT 覆盖语义：名称/分组/颜色/图标按传入值全量覆盖） */
     @Transactional
     public ListDto rename(String id, ListDto.ListRequest req) {
         User user = currentUserService.get();
+        log.info("更新清单 userId={} listId={} name={}", user.getId(), id, req.name());
         TodoList list = getOwned(id);
         list.setName(req.name().trim());
         list.setFolderId(req.folderId());
         list.setColor(req.color());
         list.setIcon(req.icon());
-        return toDto(listRepository.save(list));
+        ListDto dto = toDto(listRepository.save(list));
+        log.info("更新清单完成 listId={} name={}", dto.id(), dto.name());
+        return dto;
     }
 
+    /** 删除清单（软删除，经同步传播；组内任务保留但清单入口消失） */
     @Transactional
     public void delete(String id) {
+        log.info("删除清单(软删除) listId={}", id);
         TodoList list = getOwned(id);
         list.setDeleted(true);
         listRepository.save(list);
+        log.info("删除清单完成 listId={} name={}", list.getId(), list.getName());
     }
 
+    /** 按用户查找清单，不存在抛 404 */
     private TodoList getOwned(String id) {
         User user = currentUserService.get();
         return listRepository.findByIdAndUserId(id, user.getId())
@@ -84,6 +101,7 @@ public class TodoListService {
         }
     }
 
+    /** 实体转 DTO */
     private ListDto toDto(TodoList l) {
         return new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted(),
                 l.getFolderId(), l.getColor(), l.getIcon());

@@ -17,8 +17,10 @@ import java.nio.file.StandardCopyOption;
 @Slf4j
 public class LocalStorageService implements StorageService {
 
+    /** 存储根目录（绝对路径，启动时自动创建） */
     private final Path root;
 
+    /** 初始化并确保根目录存在 */
     public LocalStorageService(StorageProperties properties) {
         this.root = Paths.get(properties.getLocal().getRootPath()).toAbsolutePath().normalize();
         try {

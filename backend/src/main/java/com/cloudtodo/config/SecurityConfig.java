@@ -38,11 +38,13 @@ public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
 
+    /** BCrypt 密码编码器（注册存哈希 / 登录比对） */
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
+    /** 按邮箱加载用户（供认证管理器使用，实际登录校验在 AuthService） */
     @Bean
     public UserDetailsService userDetailsService(com.cloudtodo.repository.UserRepository userRepository) {
         return email -> userRepository.findByEmail(email)
@@ -55,11 +57,13 @@ public class SecurityConfig {
                 .orElseThrow(() -> new UsernameNotFoundException("用户不存在: " + email));
     }
 
+    /** 认证管理器（当前项目登录不走表单流程，保留以备扩展） */
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
         return configuration.getAuthenticationManager();
     }
 
+    /** 安全过滤链：无状态 + CORS + 放行规则（注释见各 requestMatchers）+ JWT 过滤器前置 */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -86,6 +90,7 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /** 未认证（无凭据/凭据无效）返回 JSON 401 */
     private void write401(HttpServletRequest request, HttpServletResponse response, Exception e) throws IOException {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -108,6 +113,7 @@ public class SecurityConfig {
                 "message", "API Key 仅限 MCP 端点使用，请使用登录凭据访问"));
     }
 
+    /** CORS 配置：开发期放开所有来源（携带凭据），生产可按需收紧 */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();

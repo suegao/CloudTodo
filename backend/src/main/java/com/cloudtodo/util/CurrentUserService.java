@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class CurrentUserService {
 
+    /** 获取当前登录用户；无认证上下文抛 401 */
     public User get() {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !(auth.getPrincipal() instanceof User user)) {
@@ -19,6 +20,7 @@ public class CurrentUserService {
         return user;
     }
 
+    /** 获取当前登录用户 id（get().getId() 快捷方式） */
     public String getId() {
         return get().getId();
     }

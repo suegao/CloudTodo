@@ -22,14 +22,17 @@ import java.util.Date;
 public class JwtService {
 
     private final SecretKey key;
+    /** token 有效期（小时），默认 720 = 30 天 */
     private final long expireHours;
 
+    /** 用配置的密钥初始化 HS256 签名 key */
     public JwtService(@Value("${app.jwt.secret}") String secret,
                       @Value("${app.jwt.expire-hours:720}") long expireHours) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expireHours = expireHours;
     }
 
+    /** 为用户签发 JWT（subject=邮箱，claims 含 uid/name） */
     public String generateToken(User user) {
         Instant now = Instant.now();
         return Jwts.builder()
@@ -42,6 +45,7 @@ public class JwtService {
                 .compact();
     }
 
+    /** 从 token 中取过期时间（供响应返回 expiresAt） */
     public Instant getExpiration(String token) {
         return parse(token).getExpiration().toInstant();
     }
@@ -55,6 +59,7 @@ public class JwtService {
                 .getBody();
     }
 
+    /** 校验签名与有效期是否有效（不抛异常，失败仅 debug 日志） */
     public boolean isValid(String token) {
         try {
             parse(token);

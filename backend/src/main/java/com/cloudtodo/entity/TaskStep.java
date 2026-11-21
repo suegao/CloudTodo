@@ -24,15 +24,19 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder
 public class TaskStep extends BaseEntity {
 
+    /** 所属任务 */
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "task_id", nullable = false)
     private TodoTask task;
 
+    /** 步骤标题 */
     @Column(nullable = false)
     private String title;
 
+    /** 是否已勾选完成 */
     @Column(nullable = false)
     private boolean completed;
 
+    /** 手动排序权重 */
     private Double sortOrder;
 }
