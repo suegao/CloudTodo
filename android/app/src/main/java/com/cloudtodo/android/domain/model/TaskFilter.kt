@@ -5,6 +5,8 @@ enum class TaskFilter(val label: String, val icon: String) {
     MY_DAY("我的一天", "☀"),
     IMPORTANT("重要", "★"),
     PLANNED("已计划", "📅"),
+    /** 日历（月/周双视图，对齐 Web 端） */
+    CALENDAR("日历", "🗓"),
     ALL("所有任务", "📋"),
     COMPLETED("已完成", "✅"),
     TRASH("回收站", "🗑"),

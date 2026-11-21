@@ -96,12 +96,16 @@ fun MainScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by remember { mutableStateOf(false) }
+    /** 日历点选新建的预填（日期/起止时间），null = 普通添加 */
+    var addPrefill by remember { mutableStateOf<TaskPrefill?>(null) }
     var showClearCompletedDialog by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchKeyword by remember { mutableStateOf("") }
     var searchIncludeCompleted by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var showListDialog by remember { mutableStateOf(false) }
+    /** 正在编辑的清单；null = 新建清单 */
     var editingList by remember { mutableStateOf<ListEntity?>(null) }
 
     LaunchedEffect(state.message) {
@@ -122,11 +126,18 @@ fun MainScreen(
                         viewModel.setFilter(spec)
                         scope.launch { drawerState.close() }
                     },
-                    onCreateList = { showAddDialog = true },
+                    onCreateList = {
+                        // 修复：新建清单应打开「清单编辑」弹窗（此前误开添加任务对话框）
+                        editingList = null
+                        showListDialog = true
+                    },
                     onCreateFolder = { viewModel.createFolder(it) },
                     onRenameFolder = { id, name -> viewModel.renameFolder(id, name) },
                     onDeleteFolder = { id -> viewModel.deleteFolder(id) },
-                    onEditList = { editingList = it },
+                    onEditList = {
+                        editingList = it
+                        showListDialog = true
+                    },
                     onLogout = onLogout,
                 )
             }
@@ -205,7 +216,10 @@ fun MainScreen(
             floatingActionButton = {
                 if (state.filter.filter != TaskFilter.TRASH) {
                     ExtendedFloatingActionButton(
-                        onClick = { showAddDialog = true },
+                        onClick = {
+                            addPrefill = null
+                            showAddDialog = true
+                        },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         text = { Text("添加任务") },
                     )
@@ -269,6 +283,10 @@ fun MainScreen(
                     onRestore = { viewModel.restoreTask(it.id) },
                     onPermanentDelete = { viewModel.deleteTaskPermanent(it.id) },
                     onOpenTask = onOpenTask,
+                    onCreateAt = { date, time, endTime ->
+                        addPrefill = TaskPrefill(date, time, endTime)
+                        showAddDialog = true
+                    },
                 )
             }
         }
@@ -279,9 +297,23 @@ fun MainScreen(
         AddTaskDialog(
             initialListId = if (isListView) state.filter.listId else null,
             lists = state.lists,
-            smartCreate = { text -> viewModel.createTaskSmart(text) },
-            plainCreate = { title, listId -> viewModel.createTask(title, listId) },
-            onDismiss = { showAddDialog = false },
+            prefill = addPrefill,
+            smartCreate = { text, listChoice ->
+                viewModel.createTaskSmart(
+                    text,
+                    chosenListId = listChoice,
+                    prefillDueDate = addPrefill?.date,
+                    prefillDueTime = addPrefill?.time,
+                    prefillDueEndTime = addPrefill?.endTime,
+                )
+            },
+            plainCreate = { title, listId, date, time, endTime ->
+                viewModel.createTask(title, listId, date, time, endTime)
+            },
+            onDismiss = {
+                showAddDialog = false
+                addPrefill = null
+            },
         )
     }
 
@@ -302,19 +334,24 @@ fun MainScreen(
         )
     }
 
-    // 清单编辑对话框（名称/分组/颜色/图标）
-    editingList?.let { list ->
+    // 清单编辑对话框（名称/分组/颜色/图标）；editingList = null 时为新建模式
+    if (showListDialog) {
         ListEditDialog(
-            list = list,
+            list = editingList,
             folders = state.folders,
-            onDismiss = { editingList = null },
+            onDismiss = { showListDialog = false },
             onConfirm = { name, folderId, color, icon ->
-                viewModel.updateList(list.id, name, folderId, color, icon)
-                editingList = null
+                val current = editingList
+                if (current == null) {
+                    viewModel.createList(name, folderId, color, icon)
+                } else {
+                    viewModel.updateList(current.id, name, folderId, color, icon)
+                }
+                showListDialog = false
             },
             onDelete = {
-                viewModel.deleteList(list.id)
-                editingList = null
+                editingList?.let { viewModel.deleteList(it.id) }
+                showListDialog = false
             },
         )
     }
@@ -352,14 +389,30 @@ private fun DrawerContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
         )
-        // 智能列表
+        // 智能列表（含计数角标）
+        val badgeCounts = mapOf(
+            TaskFilter.MY_DAY to state.counts.myDay,
+            TaskFilter.IMPORTANT to state.counts.important,
+            TaskFilter.COMPLETED to state.counts.completed,
+            TaskFilter.TRASH to state.counts.trash,
+        )
         listOf(
-            TaskFilter.MY_DAY, TaskFilter.IMPORTANT, TaskFilter.PLANNED,
+            TaskFilter.MY_DAY, TaskFilter.IMPORTANT, TaskFilter.PLANNED, TaskFilter.CALENDAR,
             TaskFilter.ALL, TaskFilter.COMPLETED, TaskFilter.TRASH,
         ).forEach { filter ->
             NavigationDrawerItem(
                 label = { Text(filter.label) },
                 icon = { Text(filter.icon) },
+                badge = {
+                    val count = badgeCounts[filter] ?: 0
+                    if (count > 0) {
+                        Text(
+                            count.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 selected = currentKey == filter.name,
                 onClick = { onSelect(FilterSpec(filter)) },
                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -542,26 +595,26 @@ private fun ListDrawerItem(
     }
 }
 
-/** 清单编辑对话框：名称 / 分组 / 颜色 / 图标 */
+/** 清单编辑对话框：名称 / 分组 / 颜色 / 图标；list = null 时为「新建清单」 */
 @Composable
 private fun ListEditDialog(
-    list: ListEntity,
+    list: ListEntity?,
     folders: List<FolderEntity>,
     onDismiss: () -> Unit,
     onConfirm: (String, String?, String?, String?) -> Unit,
     onDelete: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(list.name) }
-    var folderId by remember { mutableStateOf(list.folderId) }
-    var color by remember { mutableStateOf(list.color ?: "#2564CF") }
-    var icon by remember { mutableStateOf(list.icon ?: "📋") }
+    var name by remember(list?.id) { mutableStateOf(list?.name ?: "") }
+    var folderId by remember(list?.id) { mutableStateOf(list?.folderId) }
+    var color by remember(list?.id) { mutableStateOf(list?.color ?: "#2564CF") }
+    var icon by remember(list?.id) { mutableStateOf(list?.icon ?: "📋") }
     val emojiCategories = com.cloudtodo.android.domain.model.EmojiIcons.categories
     var emojiCategoryIndex by remember { mutableStateOf(0) }
     val colors = listOf("#2564CF", "#107C10", "#D13438", "#FFB900", "#8764B8", "#00B7C3", "#E86A92", "#7A7574")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("编辑清单") },
+        title = { Text(if (list == null) "新建清单" else "编辑清单") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
@@ -660,8 +713,10 @@ private fun ListEditDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onDelete) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                if (list != null) {
+                    TextButton(onClick = onDelete) {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
                 }
                 TextButton(onClick = onDismiss) { Text("取消") }
             }
@@ -681,7 +736,18 @@ private fun TaskListContent(
     onRestore: (TaskEntity) -> Unit,
     onPermanentDelete: (TaskEntity) -> Unit,
     onOpenTask: (String) -> Unit,
+    onCreateAt: (String, String?, String?) -> Unit,
 ) {
+    // 日历视图（月/周，提案功能对齐 Web 端）
+    if (state.filter.filter == TaskFilter.CALENDAR) {
+        CalendarContent(
+            tasks = state.tasks,
+            lists = state.lists,
+            onOpenTask = onOpenTask,
+            onCreateAt = onCreateAt,
+        )
+        return
+    }
     // 我的一天：建议区
     if (state.filter.filter == TaskFilter.MY_DAY && state.suggestions.isNotEmpty()) {
         Card(
@@ -874,7 +940,8 @@ private fun buildTaskChips(task: TaskEntity): List<Pair<String, Color>> {
     }
     if (!task.dueDate.isNullOrBlank()) {
         val overdue = DateUtils.isOverdue(task.dueDate!!, today)
-        chips += ("📅 " + DateUtils.formatDue(task.dueDate, today)) to
+        val timeText = task.dueTime?.let { it + (task.dueEndTime?.let { e -> "–$e" } ?: "") }.orEmpty()
+        chips += ("📅 " + DateUtils.formatDue(task.dueDate, today) + timeText) to
             if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     }
     if (!task.reminderAt.isNullOrBlank()) {
@@ -886,14 +953,22 @@ private fun buildTaskChips(task: TaskEntity): List<Pair<String, Color>> {
     return chips
 }
 
-/* ---------------- 新建任务对话框（支持智能语法） ---------------- */
+/* ---------------- 新建任务对话框（支持智能语法 + 日历预填） ---------------- */
+
+/** 日历点选新建的预填信息 */
+data class TaskPrefill(
+    val date: String,
+    val time: String? = null,
+    val endTime: String? = null,
+)
 
 @Composable
 private fun AddTaskDialog(
     initialListId: String?,
     lists: List<ListEntity>,
-    smartCreate: (String) -> Unit,
-    plainCreate: (String, String?) -> Unit,
+    prefill: TaskPrefill?,
+    smartCreate: (String, String?) -> Unit,
+    plainCreate: (String, String?, String?, String?, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
@@ -924,6 +999,14 @@ private fun AddTaskDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+                prefill?.let { p ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "将创建到：${formatPrefill(p)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 if (lists.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text("所属清单", style = MaterialTheme.typography.labelMedium)
@@ -950,9 +1033,9 @@ private fun AddTaskDialog(
                 onClick = {
                     if (input.isNotBlank()) {
                         if (hasSyntax) {
-                            smartCreate(input)
+                            smartCreate(input, listId)
                         } else {
-                            plainCreate(input.trim(), listId)
+                            plainCreate(input.trim(), listId, prefill?.date, prefill?.time, prefill?.endTime)
                         }
                     }
                     onDismiss()
@@ -962,4 +1045,16 @@ private fun AddTaskDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+/** 预填展示："将创建到：11月21日（周五） 15:00–16:00" */
+private fun formatPrefill(p: TaskPrefill): String {
+    val date = runCatching { java.time.LocalDate.parse(p.date) }.getOrNull() ?: return p.date
+    val week = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.CHINA)
+    val sb = StringBuilder("${date.monthValue}月${date.dayOfMonth}日（周$week）")
+    p.time?.let {
+        sb.append(' ').append(it)
+        p.endTime?.let { e -> sb.append('–').append(e) }
+    }
+    return sb.toString()
 }

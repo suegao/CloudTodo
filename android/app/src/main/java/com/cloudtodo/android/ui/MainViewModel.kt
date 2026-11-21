@@ -10,6 +10,7 @@ import com.cloudtodo.android.data.local.db.entity.FolderEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
+import com.cloudtodo.android.data.repository.SmartListCounts
 import com.cloudtodo.android.data.prefs.SettingsStore
 import com.cloudtodo.android.domain.model.FilterSpec
 import com.cloudtodo.android.domain.model.TaskFilter
@@ -63,6 +64,8 @@ data class MainUiState(
     val folders: List<FolderEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
     val suggestions: List<TaskEntity> = emptyList(),
+    /** 抽屉智能列表计数角标 */
+    val counts: SmartListCounts = SmartListCounts(),
     val syncing: Boolean = false,
     val lastSyncText: String = "尚未同步",
     val storageType: String? = null,
@@ -121,13 +124,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repo.observeFolders(),
                 _filter.flatMapLatest { repo.observeTasks(it) },
                 repo.observeSuggestions(),
-            ) { lists, folders, tasks, suggestions ->
+                repo.observeCounts(),
+            ) { lists, folders, tasks, suggestions, counts ->
                 _mainState.update {
                     it.copy(
                         lists = lists,
                         folders = folders,
                         tasks = applySort(tasks),
                         suggestions = suggestions,
+                        counts = counts,
                     )
                 }
             }.collect { /* 状态已在 transform 中更新 */ }
@@ -236,17 +241,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 智能语法创建 */
-    fun createTaskSmart(text: String) {
+    /** 智能语法创建（chosenListId：对话框所选清单；prefill：日历点选预填，解析未覆盖时生效） */
+    fun createTaskSmart(
+        text: String,
+        chosenListId: String? = null,
+        prefillDueDate: String? = null,
+        prefillDueTime: String? = null,
+        prefillDueEndTime: String? = null,
+    ) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            repo.createTaskSmart(text)
+            repo.createTaskSmart(text, chosenListId, prefillDueDate, prefillDueTime, prefillDueEndTime)
+        }
+    }
+
+    /** 普通创建（支持日历点选预填起止时间） */
+    fun createTask(
+        title: String,
+        listId: String? = null,
+        dueDate: String? = null,
+        dueTime: String? = null,
+        dueEndTime: String? = null,
+    ) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            // 仅在我的一天视图下创建时自动加入我的一天；其他视图需手动勾选
+            val myDay = if (_filter.value.filter == TaskFilter.MY_DAY) DateUtils.today() else null
+            if (dueDate == null && dueTime == null) {
+                repo.createTask(title, listId, myDay)
+            } else {
+                repo.createTaskDated(title, listId, myDay, dueDate, dueTime, dueEndTime)
+            }
         }
     }
 
     fun setTitle(id: String, title: String) = launchRepo { repo.setTitle(id, title) }
     fun setNotes(id: String, notes: String?) = launchRepo { repo.setNotes(id, notes) }
     fun setDueDate(id: String, due: String?) = launchRepo { repo.setDueDate(id, due) }
+    fun setDueTime(id: String, time: String?) = launchRepo { repo.setDueTime(id, time) }
+    fun setDueEndTime(id: String, time: String?) = launchRepo { repo.setDueEndTime(id, time) }
     fun setReminder(id: String, reminder: String?) = launchRepo { repo.setReminder(id, reminder) }
     fun setImportant(id: String, important: Boolean) = launchRepo { repo.setImportant(id, important) }
     fun setMyDay(id: String, myDay: String?) = launchRepo { repo.setMyDay(id, myDay) }

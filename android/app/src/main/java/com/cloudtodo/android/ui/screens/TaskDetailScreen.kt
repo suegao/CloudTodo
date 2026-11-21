@@ -88,7 +88,12 @@ fun TaskDetailScreen(
     var newStep by remember { mutableStateOf("") }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    /** 提醒的日期选择（与截止日期解耦：先选日期再选时刻） */
+    var showReminderDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    /** 任务时间 / 结束时间选择（提案：对齐 Web 端起止时间字段） */
+    var showDueTimePicker by remember { mutableStateOf(false) }
+    var showDueEndTimePicker by remember { mutableStateOf(false) }
     var showListMenu by remember { mutableStateOf(false) }
     var showRepeatMenu by remember { mutableStateOf(false) }
     var pendingReminderDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -223,9 +228,58 @@ fun TaskDetailScreen(
                     )
                     Row {
                         if (!task.dueDate.isNullOrBlank()) {
-                            TextButton(onClick = { viewModel.setDueDate(task.id, null) }) { Text("清除") }
+                            // 清除截止日期同时清空任务起止时间（与 Web 端一致）
+                            TextButton(onClick = {
+                                viewModel.setDueDate(task.id, null)
+                                viewModel.setDueTime(task.id, null)
+                                viewModel.setDueEndTime(task.id, null)
+                            }) { Text("清除") }
                         }
                         Text("📅")
+                    }
+                }
+            }
+
+            DetailRow(label = "任务时间") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDueTimePicker = true }
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = task.dueTime ?: "未设置",
+                        color = if (task.dueTime.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row {
+                        if (!task.dueTime.isNullOrBlank()) {
+                            TextButton(onClick = { viewModel.setDueTime(task.id, null) }) { Text("清除") }
+                        }
+                        Text("🕐")
+                    }
+                }
+            }
+
+            DetailRow(label = "结束时间") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDueEndTimePicker = true }
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = task.dueEndTime ?: "未设置",
+                        color = if (task.dueEndTime.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row {
+                        if (!task.dueEndTime.isNullOrBlank()) {
+                            TextButton(onClick = { viewModel.setDueEndTime(task.id, null) }) { Text("清除") }
+                        }
+                        Text("🕔")
                     }
                 }
             }
@@ -234,7 +288,7 @@ fun TaskDetailScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showDatePicker = true }
+                        .clickable { showReminderDatePicker = true }
                         .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -399,6 +453,32 @@ fun TaskDetailScreen(
         }
     }
 
+    /* ---------- 提醒日期选择（选完继续选时刻） ---------- */
+    if (showReminderDatePicker) {
+        val initialMillis: Long? = (task.reminderAt ?: task.dueDate)?.let {
+            runCatching { LocalDate.parse(it.take(10)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showReminderDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val millis = datePickerState.selectedDateMillis
+                    if (millis != null) {
+                        pendingReminderDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        showTimePicker = true
+                    }
+                    showReminderDatePicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReminderDatePicker = false }) { Text("取消") }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
     /* ---------- 截止日期选择 ---------- */
     if (showDatePicker) {
         val initialMillis: Long? = task.dueDate?.let {
@@ -412,10 +492,8 @@ fun TaskDetailScreen(
                     val millis = datePickerState.selectedDateMillis
                     if (millis != null) {
                         val date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        // 提醒与截止日期解耦（对齐 Web 端）：只设日期，不串联提醒时间
                         viewModel.setDueDate(task.id, date.toString())
-                        // 继续选提醒时间
-                        pendingReminderDate = date
-                        showTimePicker = true
                     }
                     showDatePicker = false
                 }) { Text("确定") }
@@ -428,35 +506,45 @@ fun TaskDetailScreen(
         }
     }
 
-    /* ---------- 提醒时间选择 ---------- */
+    /* ---------- 提醒时间选择（先选日期再选时刻） ---------- */
     if (showTimePicker) {
-        val initialHour = task.reminderAt?.let { runCatching { it.substring(11, 13).toInt() }.getOrNull() } ?: 9
-        val initialMinute = task.reminderAt?.let { runCatching { it.substring(14, 16).toInt() }.getOrNull() } ?: 0
-        val timePickerState = rememberTimePickerState(
-            initialHour = initialHour,
-            initialMinute = initialMinute,
-            is24Hour = true,
+        TimePickerDialog(
+            title = "提醒时间",
+            initialHour = task.reminderAt?.let { runCatching { it.substring(11, 13).toInt() }.getOrNull() } ?: 9,
+            initialMinute = task.reminderAt?.let { runCatching { it.substring(14, 16).toInt() }.getOrNull() } ?: 0,
+            onOk = { hour, minute ->
+                val date = pendingReminderDate ?: LocalDate.parse(task.dueDate ?: DateUtils.today())
+                viewModel.setReminder(task.id, String.format("%sT%02d:%02d", date, hour, minute))
+                showTimePicker = false
+            },
+            onDismiss = { showTimePicker = false },
         )
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text("提醒时间") },
-            text = { TimePicker(state = timePickerState) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val date = pendingReminderDate ?: LocalDate.parse(task.dueDate ?: DateUtils.today())
-                    val reminder = String.format(
-                        "%sT%02d:%02d",
-                        date.toString(),
-                        timePickerState.hour,
-                        timePickerState.minute,
-                    )
-                    viewModel.setReminder(task.id, reminder)
-                    showTimePicker = false
-                }) { Text("确定") }
+    }
+
+    /* ---------- 任务时间 / 结束时间选择（提案：起止时间字段） ---------- */
+    if (showDueTimePicker) {
+        TimePickerDialog(
+            title = "任务时间",
+            initialHour = task.dueTime?.let { runCatching { it.substring(0, 2).toInt() }.getOrNull() } ?: 9,
+            initialMinute = task.dueTime?.let { runCatching { it.substring(3, 5).toInt() }.getOrNull() } ?: 0,
+            onOk = { hour, minute ->
+                viewModel.setDueTime(task.id, String.format("%02d:%02d", hour, minute))
+                showDueTimePicker = false
             },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("取消") }
+            onDismiss = { showDueTimePicker = false },
+        )
+    }
+    if (showDueEndTimePicker) {
+        TimePickerDialog(
+            title = "结束时间",
+            initialHour = task.dueEndTime?.let { runCatching { it.substring(0, 2).toInt() }.getOrNull() }
+                ?: task.dueTime?.let { runCatching { it.substring(0, 2).toInt() }.getOrNull() }?.plus(1) ?: 10,
+            initialMinute = task.dueEndTime?.let { runCatching { it.substring(3, 5).toInt() }.getOrNull() } ?: 0,
+            onOk = { hour, minute ->
+                viewModel.setDueEndTime(task.id, String.format("%02d:%02d", hour, minute))
+                showDueEndTimePicker = false
             },
+            onDismiss = { showDueEndTimePicker = false },
         )
     }
 
@@ -489,6 +577,34 @@ private fun DetailRow(label: String, content: @Composable () -> Unit) {
         )
         content()
     }
+}
+
+/** 时间选择对话框（24 小时制，供提醒/任务时间/结束时间共用） */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun TimePickerDialog(
+    title: String,
+    initialHour: Int,
+    initialMinute: Int,
+    onOk: (hour: Int, minute: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialHour.coerceIn(0, 23),
+        initialMinute = initialMinute.coerceIn(0, 59),
+        is24Hour = true,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { TimePicker(state = timePickerState) },
+        confirmButton = {
+            TextButton(onClick = { onOk(timePickerState.hour, timePickerState.minute) }) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

@@ -10,7 +10,8 @@ import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
-import com.cloudtodo.android.data.remote.TaskDto
+import com.cloudtodo.android.data.remote.dto.TaskDto
+import com.cloudtodo.android.data.repository.toDto
 import com.cloudtodo.android.data.repository.toEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -77,18 +78,22 @@ class CloudTodoUnitTest {
     fun taskEntityDefaults() {
         val task = TaskEntity(id = "t1", title = "测试")
         assertTrue(!task.completed)
-        assertTrue(task.synced) // 默认视为已同步（拉取下来的数据）
+        assertTrue(!task.dirty) // 默认无未推送修改（拉取落库时显式传 dirty=false）
         assertEquals("NONE", task.repeatType)
         assertNull(task.dueDate)
+        assertNull(task.dueTime)
+        assertNull(task.dueEndTime)
+        assertTrue(!task.deleted)
     }
 
     @Test
     fun dtoToEntityMapping() {
         val dto = TaskDto(
             id = "t2", listId = "l1", title = "标题", notes = "备注",
-            dueDate = "2026-11-20", reminderAt = "2026-11-20T09:00",
+            dueDate = "2026-11-20", dueTime = "15:00", dueEndTime = "17:00",
+            reminderAt = "2026-11-20T09:00",
             important = true, myDayDate = "2026-11-19", completed = true,
-            completedAt = "2026-11-19T10:00:00", repeatType = "DAILY",
+            repeatType = "DAILY",
             repeatInterval = 2, sortOrder = 10.0, steps = emptyList(),
             attachmentCount = 0, createdAt = "2026-11-19T08:00:00", updatedAt = "2026-11-19T10:00:00",
         )
@@ -97,9 +102,25 @@ class CloudTodoUnitTest {
         assertEquals("l1", entity.listId)
         assertTrue(entity.important)
         assertTrue(entity.completed)
+        assertEquals("2026-11-20", entity.dueDate)
+        assertEquals("15:00", entity.dueTime)
+        assertEquals("17:00", entity.dueEndTime)
         assertEquals("DAILY", entity.repeatType)
         assertEquals(2, entity.repeatInterval)
         assertEquals(10.0, entity.sortOrder!!, 0.001)
-        assertTrue(entity.synced)
+        assertTrue(!entity.dirty) // 拉取落库视为已同步
+    }
+
+    @Test
+    fun entityToDtoMapping_keepsTimeFields() {
+        val entity = TaskEntity(
+            id = "t3", title = "带起止时间的任务",
+            dueDate = "2026-11-21", dueTime = "09:30", dueEndTime = "11:00",
+            important = true, dirty = true,
+        )
+        val dto = entity.toDto() // push 协议不含 dirty（本地概念），需保留起止时间
+        assertEquals("09:30", dto.dueTime)
+        assertEquals("11:00", dto.dueEndTime)
+        assertTrue(!dto.deleted)
     }
 }
