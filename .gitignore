@@ -30,3 +30,6 @@ backend/.openidea/
 
 # ------------ Node ------------
 node_modules/
+
+# ------------ 原型验证工具页（本地用） ------------
+docs/prototype/web/_verify/
