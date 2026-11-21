@@ -705,7 +705,7 @@ class TodoRepository(
         }
         is java.net.UnknownHostException -> "无法解析服务器地址（检查地址拼写与本机网络）"
         is java.net.ConnectException -> "无法连接服务器（后端未启动，或地址/端口不对）"
-        is java.net.SocketTimeoutException -> "连接超时（网络不稳定，或服务器无响应）"
+        is java.net.SocketTimeoutException -> "连接超时（服务器无响应；可切换 Wi-Fi/蜂窝网络对比排查）"
         is javax.net.ssl.SSLException -> "HTTPS 连接失败（证书无效或端口不对）"
         is java.io.IOException -> "网络不可达"
         else -> e.message ?: "操作失败"
