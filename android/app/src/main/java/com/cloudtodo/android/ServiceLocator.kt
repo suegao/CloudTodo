@@ -73,6 +73,17 @@ object ServiceLocator {
         apiInstance = buildApi()
     }
 
+    /**
+     * 立即切换 API 目标地址并重建 Retrofit（同步生效）。
+     * 登录页修改地址后、发起登录请求前必须调用：否则首次登录仍会打到启动时的默认地址。
+     * 地址持久化由 SettingsStore 负责（baseUrl 流变化时这里也会自动重建，幂等）。
+     */
+    @Synchronized
+    fun useBaseUrl(url: String) {
+        currentBaseUrl = url.trim().removeSuffix("/") + "/"
+        rebuildApi()
+    }
+
     private fun buildApi(): ApiService {
         val json = Json {
             ignoreUnknownKeys = true

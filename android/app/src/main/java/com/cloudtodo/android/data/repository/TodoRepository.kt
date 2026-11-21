@@ -696,13 +696,17 @@ class TodoRepository(
 
     /* ---------------- 错误信息 ---------------- */
 
-    /** 提取服务端错误 message，网络异常给统一文案 */
+    /** 提取服务端错误 message，网络异常按原因给可行动的文案 */
     private fun errorMessage(e: Throwable): String = when (e) {
         is HttpException -> {
             val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
             runCatching { jsonLenient.decodeFromString<ApiErrorDto>(body ?: "").message }
                 .getOrNull() ?: "请求失败（${e.code()}）"
         }
+        is java.net.UnknownHostException -> "无法解析服务器地址（检查地址拼写与本机网络）"
+        is java.net.ConnectException -> "无法连接服务器（后端未启动，或地址/端口不对）"
+        is java.net.SocketTimeoutException -> "连接超时（网络不稳定，或服务器无响应）"
+        is javax.net.ssl.SSLException -> "HTTPS 连接失败（证书无效或端口不对）"
         is java.io.IOException -> "网络不可达"
         else -> e.message ?: "操作失败"
     }

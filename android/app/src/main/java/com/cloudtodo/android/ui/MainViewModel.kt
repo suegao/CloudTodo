@@ -188,6 +188,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _loginState.update { it.copy(loading = true, error = null) }
+            // 关键：登录/注册请求必须打到用户填写的地址——先同步切换并持久化，
+            // 否则首次登录仍用启动时的默认地址（10.0.2.2:8080），必然「网络不可达」
+            repo.setServerBaseUrl(s.baseUrl)
+            ServiceLocator.useBaseUrl(s.baseUrl)
             val result = if (s.registerMode) {
                 repo.register(s.email, s.password, s.displayName)
             } else {
@@ -200,7 +204,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             if (result.isSuccess) {
-                repo.setServerBaseUrl(_loginState.value.baseUrl)
                 syncNow()
                 repo.storageType()?.let { t -> _mainState.update { st -> st.copy(storageType = t) } }
             }
