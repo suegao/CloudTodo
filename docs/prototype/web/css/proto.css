@@ -1,0 +1,40 @@
+/* ============================================================
+ * 原型专用样式：仅左下角「原型」辅助工具栏（非真实 UI）
+ * 真实界面样式在 styles.css（与 static/css/styles.css 保持同步）
+ * ============================================================ */
+.proto-bar {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(27, 36, 49, .88);
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 10px 6px 8px;
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgba(9, 20, 48, .35);
+  backdrop-filter: blur(4px);
+}
+.proto-tag {
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 3px 9px;
+  letter-spacing: 1px;
+}
+.proto-bar button {
+  border: none;
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+  font-size: 12px;
+  font-family: inherit;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+.proto-bar button:hover { background: rgba(255, 255, 255, .28); }

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<!-- ============================================================
+  CloudTodo Web 端 UI 原型（纯静态 · 零依赖 · 双击即可打开）
+  · DOM 结构与真实页面 backend/src/main/resources/static/index.html 1:1（id 一致）
+  · css/styles.css 为真实样式原样拷贝；css/proto.css 仅为原型工具栏样式
+  · js/app.js 为真实交互的纯前端模拟版（内置模拟数据，无任何网络请求）
+  页面改动流程：先改本原型 → 用户确认 → 再同步修改 static/ 真实代码。
+  详见 docs/prototype/README.md
+============================================================ -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudTodo Web 原型</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/proto.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
+</head>
+<body>
+  <!-- ======== 原型辅助工具栏（仅原型预览用，非真实 UI） ======== -->
+  <div class="proto-bar">
+    <span class="proto-tag">原型</span>
+    <button id="proto-go-auth" type="button">登录页</button>
+    <button id="proto-go-app" type="button">主界面</button>
+    <button id="proto-reload" type="button">重置数据</button>
+  </div>
+
+  <!-- ==================== 登录 / 注册 ==================== -->
+  <div id="auth-view" class="auth-view hidden">
+    <div class="auth-card">
+      <div class="auth-logo">✅</div>
+      <h1 class="auth-title">CloudTodo</h1>
+      <p class="auth-subtitle">跨设备云同步待办 · Web &amp; Android</p>
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active" type="button">登录</button>
+        <button id="tab-register" class="auth-tab" type="button">注册</button>
+      </div>
+      <form id="auth-form" class="auth-form" autocomplete="off">
+        <label class="auth-field" id="field-displayname" style="display:none">
+          <span>昵称</span>
+          <input id="input-displayname" type="text" placeholder="你的昵称" maxlength="64">
+        </label>
+        <label class="auth-field">
+          <span>邮箱</span>
+          <input id="input-email" type="email" placeholder="you@example.com" required>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <input id="input-password" type="password" placeholder="至少 6 位" required minlength="6">
+        </label>
+        <div id="auth-error" class="auth-error"></div>
+        <button id="auth-submit" class="btn btn-primary btn-block" type="submit">登 录</button>
+      </form>
+      <p class="auth-hint">原型演示：直接点击「登 录」即可进入主界面，不会发起网络请求</p>
+    </div>
+  </div>
+
+  <!-- ==================== 主界面 ==================== -->
+  <div id="app-view" class="app-view hidden">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-logo">✅</span>
+        <span class="sidebar-appname">CloudTodo</span>
+      </div>
+      <div class="sidebar-search">
+        <span class="sidebar-search-icon">🔍</span>
+        <input id="search-input" type="search" placeholder="搜索任务（回车）">
+      </div>
+      <nav class="sidebar-nav" id="smart-nav">
+        <button class="nav-item" data-view="myday"><span class="nav-icon">☀️</span>我的一天</button>
+        <button class="nav-item" data-view="important"><span class="nav-icon">⭐</span>重要</button>
+        <button class="nav-item" data-view="planned"><span class="nav-icon">📅</span>已计划</button>
+        <button class="nav-item" data-view="calendar"><span class="nav-icon">🗓️</span>日历</button>
+        <button class="nav-item" data-view="all"><span class="nav-icon">📋</span>所有任务</button>
+        <button class="nav-item" data-view="completed"><span class="nav-icon">✅</span>已完成</button>
+        <button class="nav-item" data-view="trash"><span class="nav-icon">🗑️</span>回收站</button>
+      </nav>
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">
+          <span>清单</span>
+          <span class="sidebar-section-actions">
+            <button id="btn-new-folder" class="icon-btn" title="新建分组">📁＋</button>
+            <button id="btn-new-list" class="icon-btn" title="新建清单">＋</button>
+          </span>
+        </div>
+        <nav class="sidebar-nav" id="folder-nav"></nav>
+      </div>
+      <div class="sidebar-footer">
+        <div class="sync-status" id="sync-status">
+          <span id="sync-dot" class="sync-dot"></span>
+          <span id="sync-text">等待同步…</span>
+          <button id="btn-sync" class="icon-btn" title="立即同步">⟳</button>
+        </div>
+        <div class="user-box">
+          <span id="user-avatar" class="user-avatar">—</span>
+          <span id="user-name" class="user-name">—</span>
+          <button id="btn-settings" class="icon-btn user-settings-btn" type="button" title="设置">⚙️</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 任务列表 -->
+    <main class="main">
+      <header class="main-header">
+        <div class="main-header-title">
+          <h1 id="view-title" class="view-title">我的一天</h1>
+          <div id="view-subtitle" class="view-subtitle"></div>
+        </div>
+        <div class="main-header-actions">
+          <button id="btn-theme" class="icon-btn theme-toggle" type="button" title="主题">🌓</button>
+          <div class="sort-box" id="sort-box">
+            <button id="btn-sort" class="btn btn-text" type="button" title="排序方式">排序 ▾</button>
+            <div id="sort-menu" class="dropdown-menu hidden">
+              <button data-sort="smart" class="active">🧠 智能排序</button>
+              <button data-sort="due">📅 按截止日期</button>
+              <button data-sort="importance">⭐ 按重要性</button>
+              <button data-sort="alpha">🔤 按名称</button>
+              <button data-sort="created">🕐 按创建时间</button>
+              <button data-sort="manual">✋ 手动排序</button>
+            </div>
+          </div>
+          <div class="filter-chips" id="filter-chips">
+            <button class="filter-chip active" data-completed="">全部</button>
+            <button class="filter-chip" data-completed="false">未完成</button>
+            <button class="filter-chip" data-completed="true">已完成</button>
+          </div>
+          <button id="btn-clear-completed" class="btn btn-text" title="清除已完成任务">清除已完成</button>
+        </div>
+      </header>
+      <div class="quick-add">
+        <div class="quick-add-box">
+          <span class="quick-add-icon">＋</span>
+          <input id="quick-add-input" type="text" placeholder="添加任务，支持：明天下午3点开会 #清单名 ! 每周三">
+          <button id="btn-quick-detail" class="btn btn-text quick-detail-btn" type="button" title="带参数详细创建">详细 ⚙</button>
+        </div>
+        <div id="parse-preview" class="parse-preview hidden"></div>
+      </div>
+      <div id="task-list" class="task-list"></div>
+    </main>
+
+    <!-- 任务详情 -->
+    <aside id="detail-panel" class="detail-panel hidden">
+      <div class="detail-header">
+        <button id="btn-close-detail" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="detail-body">
+        <div class="detail-title-row">
+          <button id="detail-star" class="star-btn" title="标记为重要">☆</button>
+          <input id="detail-title" class="detail-title-input" type="text" placeholder="任务标题">
+        </div>
+        <div class="detail-row">
+          <button id="detail-complete" class="btn btn-primary" type="button">标记完成</button>
+          <button id="detail-myday" class="btn btn-outline" type="button">加入我的一天</button>
+        </div>
+        <div class="detail-grid">
+          <label class="detail-field">
+            <span>所属清单</span>
+            <select id="detail-list"></select>
+          </label>
+          <label class="detail-field">
+            <span>截止日期</span>
+            <input id="detail-due" type="date">
+          </label>
+          <label class="detail-field">
+            <span>任务时间</span>
+            <input id="detail-duetime" type="time">
+          </label>
+          <label class="detail-field">
+            <span>提醒时间</span>
+            <input id="detail-reminder" type="datetime-local">
+          </label>
+          <label class="detail-field">
+            <span>重复</span>
+            <select id="detail-repeat">
+              <option value="NONE">不重复</option>
+              <option value="DAILY">每天</option>
+              <option value="WEEKLY">每周</option>
+              <option value="MONTHLY">每月</option>
+              <option value="YEARLY">每年</option>
+            </select>
+          </label>
+        </div>
+        <div class="detail-block">
+          <div class="detail-block-title">📝 备注</div>
+          <textarea id="detail-notes" class="detail-notes" rows="4" placeholder="添加备注…"></textarea>
+        </div>
+        <div class="detail-block">
+          <div class="detail-block-title">☑️ 步骤</div>
+          <div id="detail-steps" class="detail-steps"></div>
+          <div class="step-add">
+            <input id="step-input" type="text" placeholder="添加步骤，回车创建">
+          </div>
+        </div>
+        <div class="detail-block">
+          <div class="detail-block-title">📎 附件</div>
+          <div id="detail-attachments" class="detail-attachments"></div>
+          <label class="upload-btn">
+            <input id="file-input" type="file" multiple hidden>
+            <span>⬆ 上传文件</span>
+          </label>
+        </div>
+        <div class="detail-footer">
+          <button id="detail-delete" class="btn btn-danger-outline" type="button">🗑 删除任务</button>
+          <span id="detail-meta" class="detail-meta"></span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== 详细创建任务弹窗 ==================== -->
+  <div id="create-modal" class="modal-mask hidden">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title">新建任务</span>
+        <button id="create-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-block">
+          <span class="field-label">任务标题</span>
+          <input id="create-title" class="text-input" type="text" placeholder="准备做什么？" maxlength="512">
+        </label>
+        <div class="modal-grid">
+          <label class="field-block">
+            <span class="field-label">所属清单</span>
+            <select id="create-list" class="text-input"></select>
+          </label>
+          <label class="field-block">
+            <span class="field-label">截止日期</span>
+            <input id="create-due" class="text-input" type="date">
+          </label>
+          <label class="field-block">
+            <span class="field-label">任务时间</span>
+            <input id="create-duetime" class="text-input" type="time">
+          </label>
+          <label class="field-block">
+            <span class="field-label">提醒时间</span>
+            <input id="create-reminder" class="text-input" type="datetime-local">
+          </label>
+          <label class="field-block">
+            <span class="field-label">重复</span>
+            <select id="create-repeat" class="text-input">
+              <option value="NONE">不重复</option>
+              <option value="DAILY">每天</option>
+              <option value="WEEKLY">每周</option>
+              <option value="MONTHLY">每月</option>
+              <option value="YEARLY">每年</option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-checks">
+          <label class="check-line"><input type="checkbox" id="create-important"><span>⭐ 重要</span></label>
+          <label class="check-line"><input type="checkbox" id="create-myday"><span>☀ 加入我的一天</span></label>
+        </div>
+        <label class="field-block">
+          <span class="field-label">备注</span>
+          <textarea id="create-notes" class="text-input" rows="3" placeholder="补充说明（可选）"></textarea>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="create-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="create-confirm" class="btn btn-primary" type="button">创建任务</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 清单编辑弹窗（名称/分组/颜色/图标） ==================== -->
+  <div id="list-modal" class="modal-mask hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title" id="list-modal-title">编辑清单</span>
+        <button id="list-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-block">
+          <span class="field-label">清单名称</span>
+          <input id="list-edit-name" class="text-input" type="text" maxlength="128">
+        </label>
+        <label class="field-block">
+          <span class="field-label">所属分组</span>
+          <select id="list-edit-folder" class="text-input"></select>
+        </label>
+        <div class="field-block">
+          <span class="field-label">图标（Emoji）</span>
+          <div class="emoji-picker" id="emoji-picker"></div>
+        </div>
+        <div class="field-block">
+          <span class="field-label">主题色</span>
+          <div class="color-picker" id="color-picker"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="list-edit-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="list-edit-confirm" class="btn btn-primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 分组弹窗 ==================== -->
+  <div id="folder-modal" class="modal-mask hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title" id="folder-modal-title">新建分组</span>
+        <button id="folder-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-block">
+          <span class="field-label">分组名称</span>
+          <input id="folder-name" class="text-input" type="text" maxlength="128" placeholder="如：工作 / 个人">
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="folder-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="folder-confirm" class="btn btn-primary" type="button">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 设置弹窗（用户信息 / API Key 设置） ==================== -->
+  <div id="settings-modal" class="modal-mask hidden">
+    <div class="modal modal-lg" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title">设置</span>
+        <button id="settings-modal-close" class="icon-btn" type="button" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- 分区：用户信息 -->
+        <div class="settings-section">
+          <div class="settings-section-title">用户信息</div>
+          <div class="settings-user-card">
+            <span id="settings-avatar" class="user-avatar user-avatar-lg">—</span>
+            <div class="settings-user-main">
+              <div id="settings-user-name" class="settings-user-name">—</div>
+              <div id="settings-user-email" class="settings-user-email">—</div>
+            </div>
+            <button id="btn-logout" class="btn btn-outline" type="button">退出登录</button>
+          </div>
+          <button id="btn-enable-notify" class="settings-item" type="button" title="开启浏览器任务提醒通知">
+            <span class="settings-item-icon">🔔</span>
+            <span class="settings-item-text">开启任务提醒通知</span>
+            <span class="settings-item-arrow">›</span>
+          </button>
+        </div>
+        <!-- 分区：API Key 设置 -->
+        <div class="settings-section">
+          <div class="settings-section-title">API Key 设置</div>
+          <div class="apikey-hint">Key 用于 MCP 客户端接入（如 Claude Code / Cherry Studio），长期有效、可随时吊销。仅能访问 MCP 端点，请妥善保管。</div>
+          <div id="apikey-created-box" class="apikey-created hidden">
+            <div class="apikey-created-title">✅ 已创建「<span id="apikey-created-name"></span>」，完整 Key 仅此一次展示</div>
+            <div class="apikey-value-row">
+              <code id="apikey-created-value" class="apikey-value"></code>
+              <button id="btn-copy-key" class="btn btn-outline" type="button">复制</button>
+            </div>
+            <div class="apikey-usage">MCP 客户端配置 HTTP 头：<code>Authorization: Bearer &lt;Key&gt;</code></div>
+            <div class="apikey-warn">⚠ 关闭弹窗后无法再次查看，请先复制保存。</div>
+          </div>
+          <div id="apikey-list" class="apikey-list"></div>
+          <div class="settings-key-row">
+            <input id="apikey-name" class="text-input" type="text" maxlength="128" placeholder="新建 Key，名称便于辨认用途，如：Claude Code">
+            <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="settings-close" class="btn btn-outline" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="js/emoji-data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
