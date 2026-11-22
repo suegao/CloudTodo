@@ -13,7 +13,7 @@ SPRING_PROFILES_ACTIVE=h2 mvn spring-boot:run   # 切回 H2 零依赖模式（�
 
 # Android（Kotlin + Compose，Gradle 8.8，minSdk 26 / target 35）
 cd android && ./gradlew assembleDebug       # 产出 app/build/outputs/apk/debug/
-cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（目前仅 CloudTodoUnitTest.kt）
+cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTest + AdaptiveLayoutPolicyTest）
 
 # Web 端无构建步骤：直接改 backend/src/main/resources/static/（原生 JS，无框架/依赖）
 ```
@@ -25,8 +25,11 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（目前仅 Cloud
 - `backend/.../mcp/`：内置 MCP 服务端（Streamable HTTP，`POST /mcp`，JSON-RPC 2.0，复用 Web 端 JWT）；7 个工具在 `McpToolHandlers`，新增工具须同步更新 `docs/MCP.md`。
 - `backend/.../static/`：Web SPA，全部逻辑集中在单文件 `js/app.js`（约 1300 行）。
 - `android/app/src/main/java/com/cloudtodo/android/`：手工 DI（`ServiceLocator` 单例容器），改服务器地址靠 `rebuildApi()` 重建 Retrofit。
+- `android/.../ui/adaptive/`：折叠屏 / 平板宽屏自适应布局。`AdaptiveLayoutPolicy` 是**纯函数**决策层（宽度类 + 铰链 → 布局形态，有 JVM 单测）；`FoldState` 把 `androidx.window` 的 `FoldingFeature` 收敛成纯数据类；`AdaptiveHome` 是宽屏根布局（rail + 列表 pane + 详情 pane）；`AdaptiveNavigationRail` 是常驻导航栏。
+- `android/.../ui/screens/`：紧凑屏入口（`MainScreen` / `TaskDetailScreen`）。宽屏复用其中的 `TaskListPane` / `TaskDetailPane`——**改这两个界面前先确认紧凑屏路径不受影响**。
 - `docs/`：`API.md`（REST 全量文档）、`MCP.md`（MCP 工具参数与客户端配置）、两份竞品对比（含路线图）。
 - `docs/prototype/web/`：Web 端 UI 原型（纯静态零依赖，双击 `index.html` 预览，内置模拟数据）；结构/样式/交互与 `static/` 一一对应，见 `docs/prototype/README.md`。
+- `docs/prototype/android/`：Android 端 UI 原型（含「📱 折叠屏」宽屏形态）。
 
 ## 关键设计约定（改动前必读）
 
@@ -41,8 +44,10 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（目前仅 Cloud
 
 ## 已知坑
 
-- **Android `data/` 包缺失**：`ServiceLocator.kt`、`MainViewModel.kt`、`SyncWorker.kt` 引用 `com.cloudtodo.android.data.local.db / data.remote / data.repository / data.prefs`，但这些文件既不在磁盘也不在 git —— Android 当前无法编译。根因见下一条。
-- **根 `.gitignore` 的 `data/` 规则会误伤源码**：它没有前导斜杠，匹配任意层级名为 `data` 的目录，包括 Android 源码包 `android/app/src/main/java/com/cloudtodo/android/data/`（`git check-ignore` 可验证）。任何放进 `data/` 目录的文件都不会被提交，需改成 `/data/` 修复。
+- **Android `androidx.window` 需联网下载**：`androidx.window:window:1.3.0`（折叠铰链感知）不在本地 Gradle 缓存里，首次构建要能访问 `dl.google.com`；`material3-window-size-class` 由 compose-bom 带入。离线环境可删掉该依赖并把 `FoldState` 降级为 null（布局退化为纯宽度分栏）。
+- **Android 布局有两套路径**：`MainActivity.CloudTodoApp` 按窗口宽度类分流 —— Compact 走 `NavHost`（`main` / `detail/{taskId}`，整屏切换），Medium/Expanded 走 `AdaptiveHome`（双栏）。两条路径共用 `TaskListPane` / `TaskDetailPane`，但**只有紧凑屏路径有返回栈**；改导航时两条都要看。
+- **宽屏下 `TaskDetailPane` 的 `task == null` 不返回**，而是渲染空状态；紧凑屏的 `TaskDetailScreen` 仍走 `onBack()` 返回。这是有意区分，不要合并。
+- **本机没有模拟器 / KVM**，Android 视觉验收只能靠编译 + JVM 单测 + 原型预览，真机效果需用户侧确认。
 - **H2 模式的数据库路径是相对 CWD 的**（`./data/cloudtodo-db`，仅 `SPRING_PROFILES_ACTIVE=h2` 时使用）：本工作区的运行数据在仓库根 `data/`（已 gitignore，含 H2 文件库和 `uploads/` 附件）；从 `backend/` 目录直接启动会另建一份库。勿提交任何 `*.db` / `data/` 产物。
 - **MCP 文档端口与本地默认不一致**：`docs/MCP.md` 示例用 8087（部署环境覆盖值），仓库 `application.yml` 默认是 8080；以 `application.yml` / 实际环境为准。
 - **README 目录树与实际有出入**（如 Android `data/` 各子包描述），以磁盘与 git 实际文件为准。
@@ -50,6 +55,8 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（目前仅 Cloud
 ## 敏感区域改动前先读
 
 - Web 端页面改动（结构/样式/交互）→ **先改 `docs/prototype/web/` 原型 → 用户确认 → 再同步实现到 `backend/.../static/`**，两边保持一致
+- Android 界面改动（结构/样式/交互）→ **先改 `docs/prototype/android/` 原型 → 用户确认 → 再同步实现到 Compose 代码**
+- Android 断点 / 分栏规则改动 → `ui/adaptive/AdaptiveLayoutPolicy.kt`（纯函数，改动必须同步 `AdaptiveLayoutPolicyTest.kt`）
 - REST 接口增改 → `docs/API.md`（保持文档与实现同步）
 - MCP 工具增改 → `docs/MCP.md`
 - 同步/冲突/软删除 → `docs/API.md` sync 一节 + `SyncService`/`SyncFlowTest`

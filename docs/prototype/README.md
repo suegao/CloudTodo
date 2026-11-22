@@ -117,9 +117,10 @@ CloudTodo 的页面原型：纯静态、零依赖，**双击对应 `index.html` 
 | 登录 / 注册页 | `ui/screens/LoginScreen.kt` | 服务器地址 / 邮箱 / 密码 / 昵称（注册模式）、显示密码切换 |
 | 主界面（抽屉 + 任务列表） | `ui/screens/MainScreen.kt` | 智能列表 + 分组清单抽屉、搜索栏、建议区、任务卡片 chips、Extended FAB |
 | 任务详情页 | `ui/screens/TaskDetailScreen.kt` | 标题 / 完成 / 我的一天 / 清单 / 截止 / 提醒 / 重复 / 备注 / 步骤 / 附件 / 删除 |
+| 宽屏 / 折叠屏形态（📱 折叠屏切换） | `ui/adaptive/AdaptiveHome.kt` | 宽屏时「导航栏 \| 列表 \| 详情」三栏，导航栏常驻 |
 | `css/android.css` | `ui/theme/Theme.kt` | 全部颜色取自该文件的浅色 / 深色两套 Material 3 色板；状态栏同真实 App（primary） |
 | `js/mock-data.js` | — | 模拟数据（与 Web 原型 seed 同源，日期相对今天） |
-| `css/proto.css` + 工具栏 | 无对应 | 仅原型预览用（登录页 / 主界面 / 任务详情 / 深浅色 / 重置数据） |
+| `css/proto.css` + 工具栏 | 无对应 | 仅原型预览用（登录页 / 主界面 / 任务详情 / 深浅色 / 折叠屏 / 重置数据） |
 
 ## 提案功能（2026-11-21 已确认并同步实现到 Compose 代码）
 
@@ -129,9 +130,19 @@ CloudTodo 的页面原型：纯静态、零依赖，**双击对应 `index.html` 
 4. **新建清单走「清单编辑」弹窗**：真实代码 `onCreateList` 误开「添加任务」对话框的 bug 已修复，与原型一致。
 5. **排序菜单高亮当前项**：真实代码本就有 ✓ 高亮，无需改动。
 
+## 提案功能（2026-11-22 新增）
+
+6. **折叠屏 / 平板宽屏自适应**：原型工具栏新增「📱 折叠屏」切换，把手机壳切成 900×620 的展开态外壳，
+   布局变为「常驻导航栏 | 任务列表 | 任务详情」三栏：点任务在**右侧栏**打开详情（不再整屏切换），
+   未选中时右侧显示空状态，选中任务在左侧列表高亮。窄屏形态与之前完全一致。
+   → 已实现 `ui/adaptive/`（`AdaptiveLayoutPolicy` / `FoldState` / `AdaptiveHome` / `AdaptiveNavigationRail`）。
+   真实实现额外支持**铰链感知**（`androidx.window` 的 `FoldingFeature`）：竖向折痕左右分栏、横向折痕上下分栏，
+   原型只用「宽 / 窄」两态模拟（折叠屏铰链位置无法在静态原型里表达）。
+
 ## 与真实实现的已知差异
 
 - 登录后默认进入「我的一天」；智能语法添加任务原型为**本地模拟解析**，真实 App 优先调 `POST /api/tasks/parse-smart`，离线回退本地简易解析。
 - 日期 / 时间选择器为 Material 组件的简化版（点选式），交互细节以 Compose `DatePicker` / `TimePicker` 实现为准。
 - 同步、通知、附件下载在原型中为模拟交互；真实 App 为离线优先（Room 缓存 + dirty 队列 + LWW 同步）。
 - 深浅色由工具栏切换模拟（真实 App 跟随系统）。
+- 真实 App 的宽屏形态由**窗口宽度类**（Compact / Medium / Expanded）实时判定，原型只有「宽 / 窄」两个手动开关。

@@ -4,20 +4,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,11 +54,13 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,17 +82,44 @@ import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.ui.MainUiState
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.SortMode
+import com.cloudtodo.android.ui.adaptive.AdaptiveLayoutPolicy
 import com.cloudtodo.android.util.DateUtils
 import kotlinx.coroutines.launch
 
 /**
- * 主界面：抽屉导航（智能列表 + 分组清单）+ 任务列表 + 建议区 + 回收站。
+ * 主界面（紧凑屏入口）：抽屉导航（智能列表 + 分组清单）+ 任务列表 + 建议区 + 回收站。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     state: MainUiState,
     viewModel: MainViewModel,
+    onOpenTask: (String) -> Unit,
+    onLogout: () -> Unit,
+) {
+    TaskListPane(
+        state = state,
+        viewModel = viewModel,
+        onOpenTask = onOpenTask,
+        onLogout = onLogout,
+    )
+}
+
+/**
+ * 任务列表面板。宽屏（折叠屏展开 / 平板）下作为左栏复用，见 ui/adaptive/AdaptiveHome.kt。
+ *
+ * @param selectedTaskId 双栏模式下高亮显示的任务 id；null 表示不高亮。
+ * @param contentWindowInsets Scaffold 内容区的系统栏 inset。
+ * @param topBarWindowInsets 顶栏自身的系统栏 inset。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TaskListPane(
+    state: MainUiState,
+    viewModel: MainViewModel,
+    modifier: Modifier = Modifier,
+    contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
+    topBarWindowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    selectedTaskId: String? = null,
     onOpenTask: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -116,6 +149,7 @@ fun MainScreen(
     }
 
     ModalNavigationDrawer(
+        modifier = modifier,
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
@@ -144,8 +178,11 @@ fun MainScreen(
         },
     ) {
         Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = contentWindowInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = topBarWindowInsets,
                     title = {
                         Column {
                             Text(filterTitle(state.filter))
@@ -277,6 +314,7 @@ fun MainScreen(
                 TaskListContent(
                     state = state,
                     modifier = Modifier,
+                    selectedTaskId = selectedTaskId,
                     onToggleComplete = { viewModel.setCompleted(it.id, !it.completed) },
                     onToggleImportant = { viewModel.setImportant(it.id, !it.important) },
                     onAddToMyDay = { viewModel.setMyDay(it.id, DateUtils.today()) },
@@ -727,9 +765,10 @@ private fun ListEditDialog(
 /* ---------------- 任务列表 ---------------- */
 
 @Composable
-private fun TaskListContent(
+internal fun TaskListContent(
     state: MainUiState,
     modifier: Modifier = Modifier,
+    selectedTaskId: String? = null,
     onToggleComplete: (TaskEntity) -> Unit,
     onToggleImportant: (TaskEntity) -> Unit,
     onAddToMyDay: (TaskEntity) -> Unit,
@@ -825,31 +864,39 @@ private fun TaskListContent(
         }
         return
     }
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(tasks, key = { it.id }) { task ->
-            TaskRow(
-                task = task,
-                inTrash = state.filter.filter == TaskFilter.TRASH,
-                onToggleComplete = { onToggleComplete(task) },
-                onToggleImportant = { onToggleImportant(task) },
-                onRestore = { onRestore(task) },
-                onPermanentDelete = { onPermanentDelete(task) },
-                onClick = {
-                    if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
-                },
-            )
+    // 宽屏下按可用宽度自动分列（窄屏 1 列，宽屏 2–3 列）
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val columns = AdaptiveLayoutPolicy.columnsFor(maxWidth.value)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            gridItems(tasks, key = { it.id }) { task ->
+                TaskRow(
+                    task = task,
+                    inTrash = state.filter.filter == TaskFilter.TRASH,
+                    selected = task.id == selectedTaskId,
+                    onToggleComplete = { onToggleComplete(task) },
+                    onToggleImportant = { onToggleImportant(task) },
+                    onRestore = { onRestore(task) },
+                    onPermanentDelete = { onPermanentDelete(task) },
+                    onClick = {
+                        if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
+                    },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TaskRow(
+internal fun TaskRow(
     task: TaskEntity,
     inTrash: Boolean,
+    selected: Boolean = false,
     onToggleComplete: () -> Unit,
     onToggleImportant: () -> Unit,
     onRestore: () -> Unit,
@@ -857,10 +904,19 @@ private fun TaskRow(
     onClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                             else MaterialTheme.colorScheme.surface,
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = if (selected) androidx.compose.foundation.BorderStroke(
+            1.5.dp,
+            MaterialTheme.colorScheme.primary,
+        ) else null,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

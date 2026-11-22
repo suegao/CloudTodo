@@ -15,6 +15,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px 0;
+  overflow-x: auto;
 }
 .phone {
   width: 400px;
@@ -1221,4 +1222,105 @@
 .main-content::-webkit-scrollbar-track,
 .week-scroll::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* ============================================================
+ * 宽屏 / 折叠屏自适应布局（提案）
+ * 对应真实实现 android/.../ui/adaptive/（AdaptiveHome / NavigationRail / 双栏）
+ * · 窄屏：单列（列表 / 详情整屏切换），与现状一致
+ * · 宽屏（折叠屏展开、平板）：「导航栏 | 列表 | 详情」三栏
+ * ============================================================ */
+
+/* 应用区：窄屏单列，宽屏三栏 */
+.app-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 导航栏（宽屏常驻，对应 Material3 NavigationRail） */
+.rail {
+  display: none;
+  flex: none;
+  width: 92px;
+  background: var(--surface);
+  border-right: 1px solid var(--outline);
+  overflow-y: auto;
+  padding: 10px 6px 8px;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-item {
+  position: relative;
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  color: var(--text2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 2px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.rail-item:hover { background: var(--surface2); }
+.rail-item.active { background: var(--primary-light); color: var(--on-primary-light); }
+.rail-icon { font-size: 20px; line-height: 1.15; }
+.rail-label {
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-count {
+  position: absolute;
+  top: 3px;
+  right: 10px;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.rail-sep { height: 1px; background: var(--outline); margin: 8px 6px; }
+.rail-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+}
+
+/* 折叠屏展开态外壳（≈900dp 宽） */
+.phone.wide {
+  width: 900px;
+  max-width: none;
+  height: 620px;
+  border-radius: 22px;
+}
+.phone.wide .app-area { flex-direction: row; }
+.phone.wide .rail { display: flex; }
+.phone.wide #screen-main {
+  flex: 1 1 0;
+  min-width: 0;
+  border-right: 1px solid var(--outline);
+}
+.phone.wide #screen-detail { flex: 1.25 1 0; min-width: 0; }
+.phone.wide #btn-menu { display: none; }
+.phone.wide #btn-back { display: none; }
+.phone.wide .gesture-bar { display: none; }
+.phone.wide .main-content { padding: 10px 14px 90px; }
+.phone.wide .detail-body { padding: 14px 22px 32px; }
+
+/* 宽屏下选中任务高亮（对应 Compose TaskRow 的 selected 态） */
+.task-card.selected {
+  box-shadow: 0 0 0 1.5px var(--primary);
+  background: var(--primary-light);
 }

@@ -60,6 +60,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // 自适应布局（折叠屏 / 平板宽屏）：窗口尺寸类 + 折叠铰链感知
+    implementation("androidx.compose.material3:material3-window-size-class")
+    implementation("androidx.window:window:1.3.0")
     implementation("androidx.navigation:navigation-compose:2.8.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")

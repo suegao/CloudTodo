@@ -111,6 +111,7 @@ const state = {
   calView: 'month',          // month | week
   calAnchor: todayStr(),     // 日历当前聚焦日期（任一日期）
   theme: 'light',
+  wide: false,               // 宽屏（折叠屏展开）：三栏「导航栏 | 列表 | 详情」
   selectedTaskId: null,
   syncing: false,
   lastSyncText: '尚未同步',
@@ -197,13 +198,34 @@ function attachmentsOfTask(taskId) {
 }
 function listById(id) { return id ? state.data.lists.get(id) : null; }
 
-/* ---------------- 屏幕切换 ---------------- */
+/* ---------------- 屏幕切换 ----------------
+ * 窄屏：login / main / detail 三者互斥（详情整屏）。
+ * 宽屏：main 与 detail 同时可见（左右双栏），login 仍独占整屏。
+ */
 function showScreen(name) {
   state.screen = name;
+  const wide = state.wide;
   els.screenLogin.classList.toggle('hidden', name !== 'login');
-  els.screenMain.classList.toggle('hidden', name !== 'main');
-  els.screenDetail.classList.toggle('hidden', name !== 'detail');
-  if (name === 'main') renderMain();
+  els.screenMain.classList.toggle('hidden', name === 'login' || (!wide && name === 'detail'));
+  els.screenDetail.classList.toggle('hidden', name === 'login' || (!wide && name !== 'detail'));
+  if (name === 'main' || (wide && name === 'detail')) {
+    renderMain();
+    if (wide) renderDetail();   // 宽屏：右侧详情栏同步渲染（未选中时显示空状态）
+  }
+}
+
+/** 宽屏 / 窄屏切换（折叠屏展开 ↔ 折叠） */
+function setWide(on) {
+  state.wide = on;
+  els.phone.classList.toggle('wide', on);
+  $('proto-wide').textContent = on ? '📱 手机' : '📱 折叠屏';
+  if (state.screen === 'detail' && !on) {
+    // 收窄后详情回到整屏形态
+    showScreen('detail');
+  } else {
+    showScreen(state.screen === 'login' ? 'login' : 'main');
+  }
+  renderDetail();
 }
 
 /* ---------------- 登录页（模拟） ---------------- */
@@ -258,6 +280,19 @@ function renderMain() {
   els.viewSync.textContent = state.lastSyncText;
   els.fab.classList.toggle('hidden', f.type === 'trash');
   renderContent();
+  renderRail();
+}
+
+/** 智能列表计数（抽屉角标与导航栏共用） */
+function navCounts() {
+  const today = todayStr();
+  const live = liveTasks();
+  return {
+    myday: live.filter((t) => !t.completed && ((t.myDayDate && t.myDayDate <= today) || (t.dueDate && t.dueDate <= today))).length,
+    important: live.filter((t) => !t.completed && t.important).length,
+    completed: live.filter((t) => t.completed).length,
+    trash: [...state.data.tasks.values()].filter((t) => t.deleted).length,
+  };
 }
 
 function renderContent() {
@@ -307,7 +342,8 @@ function taskCardHtml(t) {
     left = `<button class="task-check" data-toggle="${t.id}" type="button" title="${t.completed ? '标记未完成' : '标记完成'}">${icon(t.completed ? 'check_circle' : 'circle')}</button>`;
     right = t.important ? '<span class="task-star">★</span>' : '';
   }
-  return `<div class="task-card${t.completed ? ' completed' : ''}" data-task="${t.id}">
+  const selected = state.selectedTaskId === t.id ? ' selected' : '';
+  return `<div class="task-card${t.completed ? ' completed' : ''}${selected}" data-task="${t.id}">
     ${left}
     <div class="task-main">
       <div class="task-title">${escapeHtml(t.title)}</div>
@@ -468,14 +504,7 @@ function setDrawer(open) {
 }
 
 function renderDrawer() {
-  const today = todayStr();
-  const live = liveTasks();
-  const counts = {
-    myday: live.filter((t) => !t.completed && ((t.myDayDate && t.myDayDate <= today) || (t.dueDate && t.dueDate <= today))).length,
-    important: live.filter((t) => !t.completed && t.important).length,
-    completed: live.filter((t) => t.completed).length,
-    trash: [...state.data.tasks.values()].filter((t) => t.deleted).length,
-  };
+  const counts = navCounts();
   const key = state.filter.type === 'list' ? `list:${state.filter.listId}` : state.filter.type;
 
   els.drawerSmart.innerHTML = SMART_VIEWS.map((v) => {
@@ -522,6 +551,50 @@ function drawerListHtml(l, currentKey) {
     ${l.color ? `<span class="drawer-list-color" style="background:${escapeHtml(l.color)}"></span>` : ''}
     <button class="icon-btn-sm drawer-list-edit" data-edit-list="${l.id}" type="button" title="编辑清单">${icon('edit')}</button>
   </div>`;
+}
+
+/* ---------------- 导航栏（宽屏常驻，对应 NavigationRail） ---------------- */
+function renderRail() {
+  const counts = navCounts();
+  const key = state.filter.type === 'list' ? `list:${state.filter.listId}` : state.filter.type;
+
+  let html = SMART_VIEWS.map((v) => {
+    const count = counts[v.key];
+    return `<button class="rail-item${key === v.key ? ' active' : ''}" data-view="${v.key}" type="button">
+      <span class="rail-icon">${v.icon}</span><span class="rail-label">${v.label}</span>
+      ${count ? `<span class="rail-count">${count}</span>` : ''}
+    </button>`;
+  }).join('');
+
+  html += '<div class="rail-sep"></div>';
+  const lists = [...state.data.lists.values()].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  html += lists.map((l) => `<button class="rail-item${key === `list:${l.id}` ? ' active' : ''}" data-view="list:${l.id}" type="button">
+      <span class="rail-icon">${l.icon || '📄'}</span><span class="rail-label">${escapeHtml(l.name)}</span>
+    </button>`).join('');
+
+  html += `<div class="rail-foot">
+    <button class="rail-item" data-rail="new-list" type="button"><span class="rail-icon">＋</span><span class="rail-label">新建清单</span></button>
+    <button class="rail-item" data-rail="logout" type="button"><span class="rail-icon">🚪</span><span class="rail-label">退出</span></button>
+  </div>`;
+  els.rail.innerHTML = html;
+}
+
+function initRailEvents() {
+  els.rail.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-view]');
+    if (item) {
+      const v = item.dataset.view;
+      state.filter = v.startsWith('list:')
+        ? { type: 'list', listId: v.slice(5), keyword: '', includeCompleted: false }
+        : { type: v, listId: null, keyword: '', includeCompleted: false };
+      renderMain();
+      return;
+    }
+    const rail = e.target.closest('[data-rail]');
+    if (!rail) return;
+    if (rail.dataset.rail === 'new-list') openListDialog(null);
+    else if (rail.dataset.rail === 'logout') logout();
+  });
 }
 
 function initDrawerEvents() {
@@ -772,14 +845,25 @@ function openTask(id) {
   if (!t) return;
   state.selectedTaskId = id;
   renderDetail();
-  showScreen('detail');
+  showScreen('detail');            // 宽屏下 main 与 detail 同时可见（左右双栏）
+  if (state.wide) renderContent(); // 宽屏：刷新左侧列表的选中态
 }
 
 function currentTask() { return state.data.tasks.get(state.selectedTaskId); }
 
+/** 宽屏右侧详情栏未选中任务时的空状态 */
+function renderDetailEmpty() {
+  els.detailBody.innerHTML = `<div class="empty-state"><div class="empty-icon">📋</div>
+    <div class="empty-text">从左侧列表选择一个任务查看详情</div></div>`;
+}
+
 function renderDetail() {
   const t = currentTask();
-  if (!t) { showScreen('main'); return; }
+  if (!t) {
+    if (state.wide) { renderDetailEmpty(); return; }
+    showScreen('main');
+    return;
+  }
   const list = listById(t.listId);
 
   $('btn-star').textContent = t.important ? '★ 已标星' : '☆ 标星';
@@ -917,7 +1001,14 @@ function bindDetailFields(t) {
     openConfirm('删除任务', '确定删除这个任务吗？删除会同步到其他设备。', '删除', true, () => {
       t.deleted = true;
       touch(t);
-      showScreen('main');
+      if (state.wide) {
+        // 宽屏：详情栏留在原位并显示空状态
+        state.selectedTaskId = null;
+        renderDetail();
+        renderContent();
+      } else {
+        showScreen('main');
+      }
       toast('任务已删除');
     });
   });
@@ -1525,6 +1616,7 @@ function initProtoBar() {
   $('proto-go-login').addEventListener('click', () => showScreen('login'));
   $('proto-go-main').addEventListener('click', () => { state.filter = { type: 'myday', listId: null, keyword: '', includeCompleted: false }; showScreen('main'); });
   $('proto-go-detail').addEventListener('click', () => openTask('t1'));
+  $('proto-wide').addEventListener('click', () => setWide(!state.wide));
   $('proto-theme').addEventListener('click', () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     els.phone.classList.toggle('dark', state.theme === 'dark');
@@ -1538,7 +1630,7 @@ function init() {
   // 元素引用（id 转驼峰作为键）
   ['screen-login', 'screen-main', 'screen-detail', 'main-content', 'fab', 'search-bar', 'view-title', 'view-sync',
    'drawer', 'drawer-mask', 'drawer-smart', 'drawer-lists', 'drawer-storage', 'detail-body', 'dlg-mask',
-   'snackbar', 'phone', 'file-input']
+   'snackbar', 'phone', 'file-input', 'rail']
     .forEach((id) => { els[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = $(id); });
   hydrateIcons();
 
@@ -1546,8 +1638,18 @@ function init() {
   initLogin();
   initMainEvents();
   initDrawerEvents();
+  initRailEvents();
   initDetailRowEvents();
-  $('btn-back').addEventListener('click', () => showScreen('main'));
+  $('btn-back').addEventListener('click', () => {
+    if (state.wide) {
+      // 宽屏：返回即取消选中
+      state.selectedTaskId = null;
+      renderDetail();
+      renderContent();
+      return;
+    }
+    showScreen('main');
+  });
   initAddDialog();
   initListDialog();
   initFolderDialog();

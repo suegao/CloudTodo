@@ -1,6 +1,9 @@
 package com.cloudtodo.android
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,12 +13,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -24,6 +32,10 @@ import androidx.navigation.navArgument
 import androidx.navigation.NavType
 import com.cloudtodo.android.ui.LoginUiState
 import com.cloudtodo.android.ui.MainViewModel
+import com.cloudtodo.android.ui.adaptive.AdaptiveHome
+import com.cloudtodo.android.ui.adaptive.AdaptiveLayoutPolicy
+import com.cloudtodo.android.ui.adaptive.PaneMode
+import com.cloudtodo.android.ui.adaptive.rememberFoldState
 import com.cloudtodo.android.ui.screens.LoginScreen
 import com.cloudtodo.android.ui.screens.MainScreen
 import com.cloudtodo.android.ui.screens.TaskDetailScreen
@@ -52,6 +64,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** 从 Context 逐层解出 Activity（Compose 的 LocalContext 可能是 ContextWrapper） */
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
+@OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun CloudTodoApp(initialTaskId: String? = null) {
     val viewModel: MainViewModel = viewModel()
@@ -72,42 +95,66 @@ fun CloudTodoApp(initialTaskId: String? = null) {
             val detailSteps by viewModel.detailSteps.collectAsState()
             val detailAttachments by viewModel.detailAttachments.collectAsState()
 
-            // 从通知点开：直接进入任务详情
+            // 自适应：窗口宽度类 + 折叠铰链
+            val activity = LocalContext.current.findActivity()
+            val windowSizeClass = activity?.let { calculateWindowSizeClass(it) }
+            val fold = rememberFoldState(activity)
+            val layout = remember(windowSizeClass, fold) {
+                AdaptiveLayoutPolicy.resolve(
+                    windowSizeClass?.widthSizeClass ?: WindowWidthSizeClass.Compact,
+                    fold,
+                )
+            }
+
+            // 从通知点开：紧凑屏整屏打开详情，宽屏在右侧栏打开
             LaunchedEffect(initialTaskId) {
                 if (!initialTaskId.isNullOrBlank()) {
                     viewModel.selectTask(initialTaskId)
-                    navController.navigate("detail/$initialTaskId")
+                    if (layout.paneMode == PaneMode.Single) {
+                        navController.navigate("detail/$initialTaskId")
+                    }
                 }
             }
 
-            NavHost(navController = navController, startDestination = "main") {
-                composable("main") {
-                    MainScreen(
-                        state = mainState,
-                        viewModel = viewModel,
-                        onOpenTask = { id ->
-                            viewModel.selectTask(id)
-                            navController.navigate("detail/$id")
-                        },
-                        onLogout = { viewModel.logout() },
-                    )
+            if (layout.paneMode == PaneMode.Single) {
+                // 紧凑屏：单栏 + 整屏详情（原有行为）
+                NavHost(navController = navController, startDestination = "main") {
+                    composable("main") {
+                        MainScreen(
+                            state = mainState,
+                            viewModel = viewModel,
+                            onOpenTask = { id ->
+                                viewModel.selectTask(id)
+                                navController.navigate("detail/$id")
+                            },
+                            onLogout = { viewModel.logout() },
+                        )
+                    }
+                    composable(
+                        route = "detail/{taskId}",
+                        arguments = listOf(navArgument("taskId") { type = NavType.StringType }),
+                    ) {
+                        TaskDetailScreen(
+                            task = detailTask,
+                            steps = detailSteps,
+                            attachments = detailAttachments,
+                            lists = mainState.lists,
+                            viewModel = viewModel,
+                            onBack = {
+                                viewModel.selectTask(null)
+                                navController.popBackStack()
+                            },
+                        )
+                    }
                 }
-                composable(
-                    route = "detail/{taskId}",
-                    arguments = listOf(navArgument("taskId") { type = NavType.StringType }),
-                ) {
-                    TaskDetailScreen(
-                        task = detailTask,
-                        steps = detailSteps,
-                        attachments = detailAttachments,
-                        lists = mainState.lists,
-                        viewModel = viewModel,
-                        onBack = {
-                            viewModel.selectTask(null)
-                            navController.popBackStack()
-                        },
-                    )
-                }
+            } else {
+                // 宽屏（折叠屏展开 / 平板）：列表 | 详情 双栏（可选常驻导航栏）
+                AdaptiveHome(
+                    viewModel = viewModel,
+                    layout = layout,
+                    fold = fold,
+                    onLogout = { viewModel.logout() },
+                )
             }
         }
     }

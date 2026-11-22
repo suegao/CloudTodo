@@ -25,6 +25,7 @@
     <button id="proto-go-login" type="button">登录页</button>
     <button id="proto-go-main" type="button">主界面</button>
     <button id="proto-go-detail" type="button">任务详情</button>
+    <button id="proto-wide" type="button">📱 折叠屏</button>
     <button id="proto-theme" type="button">🌓 深色</button>
     <button id="proto-reload" type="button">重置数据</button>
   </div>
@@ -75,6 +76,11 @@
         </div>
       </section>
 
+      <!-- ====== 应用区：窄屏为单列，宽屏（折叠屏展开）为「导航栏 | 列表 | 详情」三栏 ====== -->
+      <div class="app-area">
+        <!-- 常驻导航栏（宽屏；对应 NavigationRail） -->
+        <aside id="rail" class="rail"></aside>
+
       <!-- ==================== 主界面（MainScreen.kt） ==================== -->
       <section id="screen-main" class="screen hidden">
         <header class="topbar">
@@ -119,6 +125,7 @@
         </header>
         <div id="detail-body" class="detail-body"></div>
       </section>
+      </div><!-- /.app-area -->
 
       <!-- ==================== 抽屉（ModalDrawerSheet） ==================== -->
       <div id="drawer-mask" class="drawer-mask hidden"></div>
