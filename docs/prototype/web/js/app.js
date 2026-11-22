@@ -14,6 +14,11 @@ function escapeHtml(s) {
   }[c]));
 }
 
+/** 内联 SVG 图标（精灵在 index.html，stroke/fill 由 CSS 继承 currentColor） */
+function ic(name, cls = 'ic') {
+  return `<svg class="${cls}"><use href="#i-${name}"></use></svg>`;
+}
+
 function todayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -45,8 +50,8 @@ function dueClass(d) {
 function fmtReminder(r) {
   if (!r) return '';
   const d = new Date(r.length <= 10 ? r + 'T00:00:00' : r);
-  if (isNaN(d)) return '⏰ ' + r.replace('T', ' ');
-  return `⏰ ${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (isNaN(d)) return r.replace('T', ' ');
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 function fmtLocalDate(iso) {
@@ -91,7 +96,7 @@ const els = {
   inputEmail: $('input-email'), inputPassword: $('input-password'),
   authError: $('auth-error'), authForm: $('auth-form'), authSubmit: $('auth-submit'),
   searchInput: $('search-input'),
-  smartNav: $('smart-nav'), folderNav: $('folder-nav'),
+  smartNav: $('smart-nav'), smartNavBottom: $('smart-nav-bottom'), folderNav: $('folder-nav'),
   btnNewList: $('btn-new-list'), btnNewFolder: $('btn-new-folder'),
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
   userName: $('user-name'), userAvatar: $('user-avatar'), btnSettings: $('btn-settings'),
@@ -104,7 +109,7 @@ const els = {
   btnTheme: $('btn-theme'), btnEnableNotify: $('btn-enable-notify'),
   viewTitle: $('view-title'), viewSubtitle: $('view-subtitle'),
   btnClearCompleted: $('btn-clear-completed'),
-  btnSort: $('btn-sort'), sortMenu: $('sort-menu'),
+  btnSort: $('btn-sort'), btnSortLabel: $('btn-sort-label'), sortMenu: $('sort-menu'),
   filterChips: $('filter-chips'),
   quickAdd: $('quick-add-input'), btnQuickDetail: $('btn-quick-detail'),
   parsePreview: $('parse-preview'), taskList: $('task-list'),
@@ -143,9 +148,9 @@ const els = {
 /* ---------------- 常量（与真实 app.js 一致） ---------------- */
 const SORT_LABELS = { smart: '智能', due: '截止日期', importance: '重要性', alpha: '名称', created: '创建时间', manual: '手动' };
 const THEME_MODES = [
-  { key: 'auto', icon: '🌓', label: '跟随系统' },
-  { key: 'light', icon: '☀️', label: '浅色' },
-  { key: 'dark', icon: '🌙', label: '深色' },
+  { key: 'auto', icon: 'monitor', label: '跟随系统' },
+  { key: 'light', icon: 'sun', label: '浅色' },
+  { key: 'dark', icon: 'moon', label: '深色' },
 ];
 const COLORS = ['#2564cf', '#107c10', '#d13438', '#ffb900', '#8764b8', '#00b7c3', '#e86a92', '#7a7574', '#ca5010', '#038387'];
 
@@ -326,14 +331,32 @@ function renderAll() {
 
 function renderSidebar() {
   const c = counts();
-  const labels = { myday: '我的一天', important: '重要', planned: '已计划', calendar: '日历', all: '所有任务', completed: '已完成', trash: '回收站' };
-  els.smartNav.innerHTML = ['myday', 'important', 'planned', 'calendar', 'all', 'completed', 'trash'].map((v) => {
-    const n = v === 'myday' ? c.myday : v === 'important' ? c.important : v === 'completed' ? c.completed : v === 'trash' ? c.trash : null;
-    return `<button class="nav-item ${state.view === v ? 'active' : ''}" data-view="${v}">
-      <span class="nav-icon">${{ myday: '☀️', important: '⭐', planned: '📅', calendar: '🗓️', all: '📋', completed: '✅', trash: '🗑️' }[v]}</span>${labels[v]}
+  const NAV_ICONS = {
+    myday: 'sun', important: 'star', planned: 'calendar-check', calendar: 'calendar',
+    all: 'list', completed: 'check-circle', trash: 'trash',
+  };
+  const NAV_LABELS = {
+    myday: '我的一天', important: '重要', planned: '已计划', calendar: '日历',
+    all: '所有任务', completed: '已完成', trash: '回收站',
+  };
+  const navItem = (v, n) => `<button class="nav-item ${state.view === v ? 'active' : ''}" data-view="${v}">
+      <span class="nav-icon">${ic(NAV_ICONS[v])}</span>${NAV_LABELS[v]}
       ${n ? `<span class="nav-count">${n}</span>` : ''}</button>`;
-  }).join('');
+
+  // 上部：任务视图（我的一天 / 重要 / 已计划 / 所有任务）→ 分隔线 → 日历
+  els.smartNav.innerHTML =
+    navItem('myday', c.myday) +
+    navItem('important', c.important) +
+    navItem('planned') +
+    navItem('all') +
+    '<div class="nav-divider"></div>' +
+    navItem('calendar');
   els.smartNav.querySelectorAll('.nav-item').forEach((b) =>
+    b.addEventListener('click', () => { state.view = b.dataset.view; renderAll(); }));
+
+  // 底部：已完成 / 回收站
+  els.smartNavBottom.innerHTML = navItem('completed', c.completed) + navItem('trash', c.trash);
+  els.smartNavBottom.querySelectorAll('.nav-item').forEach((b) =>
     b.addEventListener('click', () => { state.view = b.dataset.view; renderAll(); }));
 
   // 清单：按分组渲染 + 未分组
@@ -343,23 +366,22 @@ function renderSidebar() {
   let html = '';
   const renderList = (l) => {
     const n = liveTasks().filter((t) => t.listId === l.id && !t.completed).length;
-    const colorStyle = l.color ? ` style="--list-color:${escapeHtml(l.color)}"` : '';
-    return `<div class="list-row ${state.view === 'list:' + l.id ? 'active' : ''}" data-view="list:${l.id}"${colorStyle}>
+    return `<div class="list-row ${state.view === 'list:' + l.id ? 'active' : ''}" data-view="list:${l.id}">
       <button class="nav-item list-nav-item" data-view="list:${l.id}">
         <span class="nav-icon list-icon">${escapeHtml(l.icon || '📄')}</span><span class="list-name">${escapeHtml(l.name)}</span>
         ${n ? `<span class="nav-count">${n}</span>` : ''}
       </button>
-      <button class="icon-btn list-edit-btn" data-list-edit="${l.id}" title="编辑清单">✎</button>
+      <button class="icon-btn list-edit-btn" data-list-edit="${l.id}" title="编辑清单">${ic('pencil', 'ic-sm')}</button>
     </div>`;
   };
   folders.forEach((f) => {
     const folderLists = lists.filter((l) => l.folderId === f.id);
     html += `<div class="folder-group">
       <div class="folder-title" data-folder="${f.id}">
-        <span class="folder-toggle">▾</span><span>📁 ${escapeHtml(f.name)}</span>
+        <span class="folder-toggle">${ic('chevron-down', 'ic-sm')}</span><span>${escapeHtml(f.name)}</span>
         <span class="folder-actions">
-          <button class="icon-btn" data-folder-rename="${f.id}" title="重命名分组">✎</button>
-          <button class="icon-btn" data-folder-delete="${f.id}" title="删除分组">✕</button>
+          <button class="icon-btn" data-folder-rename="${f.id}" title="重命名分组">${ic('pencil', 'ic-sm')}</button>
+          <button class="icon-btn" data-folder-delete="${f.id}" title="删除分组">${ic('x', 'ic-sm')}</button>
         </span>
       </div>
       <nav class="sidebar-nav folder-lists">${folderLists.map(renderList).join('') || '<div class="folder-empty">空分组</div>'}</nav>
@@ -368,12 +390,12 @@ function renderSidebar() {
   const ungrouped = lists.filter((l) => !l.folderId || !state.folders.has(l.folderId));
   if (ungrouped.length) {
     html += `<div class="folder-group">
-      <div class="folder-title folder-title-plain"><span class="folder-toggle">▾</span><span>未分组</span></div>
+      <div class="folder-title folder-title-plain"><span class="folder-toggle">${ic('chevron-down', 'ic-sm')}</span><span>未分组</span></div>
       <nav class="sidebar-nav folder-lists">${ungrouped.map(renderList).join('')}</nav>
     </div>`;
   }
   if (!lists.length) {
-    html += '<div class="nav-item" style="color:var(--text-3);cursor:default">暂无清单，点击 ＋ 新建</div>';
+    html += `<div class="folder-empty" style="padding:4px 10px 6px">暂无清单，点击 ＋ 新建</div>`;
   }
   els.folderNav.innerHTML = html;
 
@@ -426,8 +448,8 @@ function renderMain() {
     els.viewSubtitle.textContent = `${n} 个任务 · ` + (calView === 'week'
       ? '点击或拖选时段新建，拖拽任务可改期/改时间'
       : '点击空白格新建，拖拽任务可改期');
-    els.btnClearCompleted.style.visibility = 'hidden';
-    els.btnSort.textContent = `排序: ${SORT_LABELS[state.sort] || '智能'} ▾`;
+    els.btnClearCompleted.style.display = 'none';
+    els.btnSortLabel.textContent = SORT_LABELS[state.sort] || '智能';
     els.filterChips.querySelectorAll('.filter-chip').forEach((chip) => {
       chip.classList.toggle('active', chip.dataset.completed === state.searchCompleted);
     });
@@ -443,8 +465,8 @@ function renderMain() {
   let subtitle = `${open.length} 个未完成` + (done.length ? ` · ${done.length} 个已完成` : '');
   if (state.view === 'myday') subtitle += ` · ${today}`;
   els.viewSubtitle.textContent = subtitle;
-  els.btnClearCompleted.style.visibility = (state.view === 'completed') ? 'visible' : 'hidden';
-  els.btnSort.textContent = `排序: ${SORT_LABELS[state.sort] || '智能'} ▾`;
+  els.btnClearCompleted.style.display = (state.view === 'completed') ? 'inline-flex' : 'none';
+  els.btnSortLabel.textContent = SORT_LABELS[state.sort] || '智能';
   els.filterChips.querySelectorAll('.filter-chip').forEach((chip) => {
     chip.classList.toggle('active', chip.dataset.completed === state.searchCompleted);
   });
@@ -456,12 +478,12 @@ function renderMain() {
     const sug = suggestions();
     if (sug.length) {
       html += `<div class="suggestions">
-        <div class="suggestions-title">💡 建议（重要或今天截止的任务）</div>
+        <div class="suggestions-title">${ic('sparkles', 'ic-sm')}建议（重要或今天截止的任务）</div>
         ${sug.slice(0, 5).map((t) => `
           <div class="suggestion-item" data-id="${t.id}">
-            <span class="suggestion-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
+            <span class="suggestion-title">${t.important ? ic('star', 'ic-sm') : ''}${escapeHtml(t.title)}</span>
             ${t.dueDate ? `<span class="task-chip ${dueClass(t.dueDate)}">${fmtDue(t.dueDate)}</span>` : ''}
-            <button class="btn btn-text suggestion-add" data-add-myday="${t.id}">＋ 加入</button>
+            <button class="btn btn-text suggestion-add" data-add-myday="${t.id}">${ic('plus', 'ic-sm')}加入</button>
           </div>`).join('')}
       </div>`;
     }
@@ -469,15 +491,15 @@ function renderMain() {
 
   if (!tasks.length) {
     const tips = {
-      myday: ['🌞', '今天还没有安排任务', '在上方输入框添加，或把建议区的任务加入“我的一天”'],
-      important: ['⭐', '没有重要任务', '点击任务右侧的星标即可标记为重要'],
-      planned: ['📅', '没有已计划的任务', '在任务详情中设置截止日期'],
-      completed: ['🎉', '还没有完成的任务', '完成任务后会出现在这里'],
-      trash: ['🗑️', '回收站是空的', '删除的任务会先进入回收站，可恢复或彻底删除'],
-      all: ['📋', '还没有任务', '在上方输入框添加第一个任务吧'],
+      myday: ['sun', '今天还没有安排任务', '在上方输入框添加，或把建议区的任务加入“我的一天”'],
+      important: ['star', '没有重要任务', '点击任务右侧的星标即可标记为重要'],
+      planned: ['calendar-check', '没有已计划的任务', '在任务详情中设置截止日期'],
+      completed: ['check-circle', '还没有完成的任务', '完成任务后会出现在这里'],
+      trash: ['trash', '回收站是空的', '删除的任务会先进入回收站，可恢复或彻底删除'],
+      all: ['inbox', '还没有任务', '在上方输入框添加第一个任务吧'],
     };
-    const tip = tips[state.view] || ['📂', '这个清单还是空的', '在上方输入框添加任务'];
-    html += `<div class="empty-tip"><span class="emoji">${tip[0]}</span>${tip[1]}<br><span style="font-size:12px">${tip[2]}</span></div>`;
+    const tip = tips[state.view] || ['folder', '这个清单还是空的', '在上方输入框添加任务'];
+    html += `<div class="empty-tip">${ic(tip[0], 'ic-xl')}<div>${tip[1]}</div><div class="empty-tip-sub">${tip[2]}</div></div>`;
     els.taskList.innerHTML = html;
     bindTaskListEvents();
     return;
@@ -489,12 +511,12 @@ function renderMain() {
     const atts = attachmentsOfTask(t.id);
     const today = todayStr();
     const chips = [];
-    if (t.myDayDate && t.myDayDate <= today) chips.push('<span class="task-chip myday">☀ 我的一天</span>');
-    if (t.dueDate) chips.push(`<span class="task-chip ${dueClass(t.dueDate)}">📅 ${fmtDue(t.dueDate)}${t.dueTime ? ' ' + t.dueTime + (t.dueEndTime ? '–' + t.dueEndTime : '') : ''}</span>`);
-    if (t.reminderAt) chips.push(`<span class="task-chip">${fmtReminder(t.reminderAt)}</span>`);
-    if (t.repeatType && t.repeatType !== 'NONE') chips.push('<span class="task-chip">🔁 重复</span>');
-    if (steps.length) chips.push(`<span class="task-chip steps">☑ ${doneSteps}/${steps.length}</span>`);
-    if (atts.length) chips.push(`<span class="task-chip steps">📎 ${atts.length}</span>`);
+    if (t.myDayDate && t.myDayDate <= today) chips.push(`<span class="task-chip myday">${ic('sun', 'ic-sm')}我的一天</span>`);
+    if (t.dueDate) chips.push(`<span class="task-chip ${dueClass(t.dueDate)}">${ic('calendar', 'ic-sm')}${fmtDue(t.dueDate)}${t.dueTime ? ' ' + t.dueTime + (t.dueEndTime ? '–' + t.dueEndTime : '') : ''}</span>`);
+    if (t.reminderAt) chips.push(`<span class="task-chip">${ic('bell', 'ic-sm')}${fmtReminder(t.reminderAt)}</span>`);
+    if (t.repeatType && t.repeatType !== 'NONE') chips.push(`<span class="task-chip">${ic('repeat', 'ic-sm')}重复</span>`);
+    if (steps.length) chips.push(`<span class="task-chip steps">${ic('list-checks', 'ic-sm')}${doneSteps}/${steps.length}</span>`);
+    if (atts.length) chips.push(`<span class="task-chip steps">${ic('paperclip', 'ic-sm')}${atts.length}</span>`);
     if (t.deleted) chips.push('<span class="task-chip deleted-chip">已删除</span>');
     const draggable = (state.view !== 'trash' && state.view !== 'completed') ? 'draggable="true"' : '';
     return `<div class="task-item ${t.completed ? 'completed' : ''} ${state.selectedTaskId === t.id ? 'selected' : ''}" data-id="${t.id}" ${draggable}>
@@ -504,11 +526,11 @@ function renderMain() {
         ${chips.length ? `<div class="task-meta">${chips.join('')}</div>` : ''}
       </div>
       ${t.deleted ? `<div class="task-actions">
-          <button class="btn btn-text" data-act="restore" title="恢复任务">↩ 恢复</button>
-          <button class="btn btn-text danger-text" data-act="permanent" title="彻底删除">✕ 彻底删除</button>
+          <button class="btn btn-text" data-act="restore" title="恢复任务">${ic('rotate-ccw', 'ic-sm')}恢复</button>
+          <button class="btn btn-text danger-text" data-act="permanent" title="彻底删除">${ic('trash', 'ic-sm')}彻底删除</button>
         </div>` :
       `<div class="task-actions">
-        <button class="star-btn ${t.important ? 'active' : ''}" data-act="star" title="重要">${t.important ? '★' : '☆'}</button>
+        <button class="star-btn ${t.important ? 'active' : ''}" data-act="star" title="重要">${ic('star')}</button>
       </div>`}
     </div>`;
   };
@@ -617,7 +639,7 @@ function calChip(t, compact) {
   const time = t.dueTime ? `${t.dueTime}${t.dueEndTime ? '–' + t.dueEndTime : ''}` : '';
   return `<div class="${cls}${compact ? ' compact' : ''}" data-id="${t.id}" draggable="true" title="${escapeHtml(t.title)}">
     ${time ? `<span class="cal-chip-time">${time}</span>` : ''}
-    <span class="cal-chip-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
+    <span class="cal-chip-title">${t.important ? ic('star', 'ic-sm') : ''}${escapeHtml(t.title)}</span>
   </div>`;
 }
 
@@ -632,9 +654,9 @@ function calToolbarHtml(titleText) {
           <button type="button" class="cal-view-btn ${calView === 'month' ? 'active' : ''}" data-calview="month">月</button>
           <button type="button" class="cal-view-btn ${calView === 'week' ? 'active' : ''}" data-calview="week">周</button>
         </div>
-        <button class="icon-btn" data-cal="prev" title="上一个${unit}">‹</button>
+        <button class="icon-btn" data-cal="prev" title="上一个${unit}">${ic('chevron-left')}</button>
         <button class="btn btn-text" data-cal="today">今天</button>
-        <button class="icon-btn" data-cal="next" title="下一个${unit}">›</button>
+        <button class="icon-btn" data-cal="next" title="下一个${unit}">${ic('chevron-right')}</button>
       </div>
     </div>`;
 }
@@ -767,7 +789,7 @@ function weekDayChipsHtml(tasks) {
     return `<div class="${cls} compact week-task" data-id="${t.id}" draggable="true"
       style="top:${top}px;left:calc(${lane * 100 / laneCount}% + 1px);width:calc(${100 / laneCount}% - 3px);height:${height}px"
       title="${escapeHtml(t.title)}">
-      <span class="cal-chip-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
+      <span class="cal-chip-title">${t.important ? ic('star', 'ic-sm') : ''}${escapeHtml(t.title)}</span>
     </div>`;
   }).join('');
 }
@@ -914,12 +936,15 @@ function renderDetail() {
   if (!t || t.deleted) { els.detailPanel.classList.add('hidden'); return; }
   els.detailPanel.classList.remove('hidden');
 
-  els.detailStar.textContent = t.important ? '★' : '☆';
   els.detailStar.classList.toggle('active', !!t.important);
   els.detailTitle.value = t.title || '';
-  els.detailComplete.textContent = t.completed ? '↩ 重新打开' : '✓ 标记完成';
+  els.detailComplete.innerHTML = t.completed
+    ? `${ic('rotate-ccw', 'ic-sm')}重新打开`
+    : `${ic('check', 'ic-sm')}标记完成`;
   const inMyDay = t.myDayDate && t.myDayDate <= todayStr();
-  els.detailMyday.textContent = inMyDay ? '☀ 已在我的一天' : '＋ 加入我的一天';
+  els.detailMyday.innerHTML = inMyDay
+    ? `${ic('sun', 'ic-sm')}已在我的一天`
+    : `${ic('plus', 'ic-sm')}加入我的一天`;
   els.detailMyday.classList.toggle('active', !!inMyDay);
 
   const lists = [...state.lists.values()];
@@ -937,8 +962,8 @@ function renderDetail() {
     <div class="step-item ${s.completed ? 'done' : ''}" data-id="${s.id}">
       <button class="step-check" data-act="toggle" title="完成"></button>
       <span class="step-title">${escapeHtml(s.title)}</span>
-      <button class="step-del" data-act="del" title="删除步骤">✕</button>
-    </div>`).join('') || '<div style="color:var(--text-3);font-size:12px">暂无步骤</div>';
+      <button class="step-del" data-act="del" title="删除步骤">${ic('x', 'ic-sm')}</button>
+    </div>`).join('') || '<div class="empty-inline">暂无步骤</div>';
   els.detailSteps.querySelectorAll('.step-item').forEach((el) => {
     const id = el.dataset.id;
     el.querySelector('[data-act="toggle"]').addEventListener('click', () => toggleStep(id));
@@ -948,12 +973,12 @@ function renderDetail() {
   const atts = attachmentsOfTask(t.id);
   els.detailAttachments.innerHTML = atts.map((a) => `
     <div class="attachment-item" data-id="${a.id}">
-      <span>📎</span>
+      <span class="att-icon">${ic('paperclip', 'ic-sm')}</span>
       <span class="att-name">${escapeHtml(a.name)}</span>
       <span class="att-size">${fmtSize(a.size)}</span>
-      <a href="#" data-act="download">下载</a>
-      <button class="att-del" data-act="del" title="删除">✕</button>
-    </div>`).join('') || '<div style="color:var(--text-3);font-size:12px">暂无附件</div>';
+      <a href="#" data-act="download">${ic('download', 'ic-sm')}下载</a>
+      <button class="att-del" data-act="del" title="删除">${ic('x', 'ic-sm')}</button>
+    </div>`).join('') || '<div class="empty-inline">暂无附件</div>';
   els.detailAttachments.querySelectorAll('.attachment-item').forEach((el) => {
     const id = el.dataset.id;
     el.querySelector('[data-act="download"]').addEventListener('click', (e) => {
@@ -1313,8 +1338,8 @@ function renderCreateSteps() {
   els.createSteps.innerHTML = createSteps.map((s, i) => `
     <div class="step-item">
       <span class="step-title">${escapeHtml(s)}</span>
-      <button class="step-del" data-create-step-del="${i}" title="删除步骤">✕</button>
-    </div>`).join('') || '<div style="color:var(--text-3);font-size:12px">暂无步骤</div>';
+      <button class="step-del" data-create-step-del="${i}" title="删除步骤">${ic('x', 'ic-sm')}</button>
+    </div>`).join('') || '<div class="empty-inline">暂无步骤</div>';
   els.createSteps.querySelectorAll('[data-create-step-del]').forEach((b) =>
     b.addEventListener('click', () => {
       createSteps.splice(+b.dataset.createStepDel, 1);
@@ -1361,7 +1386,7 @@ function applyTheme() {
   const dark = effectiveDark();
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   const mode = THEME_MODES.find((m) => m.key === state.themeMode) || THEME_MODES[0];
-  els.btnTheme.textContent = mode.icon;
+  els.btnTheme.innerHTML = ic(mode.icon);
   els.btnTheme.title = `主题：${mode.label}（点击切换：跟随系统 → 浅色 → 深色）`;
 }
 
@@ -1586,7 +1611,7 @@ function bindEvents() {
     const v = els.quickAdd.value;
     const hasSyntax = /[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|\d+\s*[点:：]/.test(v);
     if (hasSyntax && v.trim()) {
-      els.parsePreview.textContent = '✨ 检测到智能语法，回车后自动识别日期与任务时间（原型模拟）';
+      els.parsePreview.innerHTML = `${ic('sparkles', 'ic-sm')}检测到智能语法，回车后自动识别日期与任务时间（原型模拟）`;
       els.parsePreview.classList.remove('hidden');
     } else {
       els.parsePreview.classList.add('hidden');
