@@ -3,6 +3,8 @@
  * 模拟 Kotlin + Compose Material 3 界面，全部颜色取自
  * android/.../ui/theme/Theme.kt（浅色 / 深色两套色板）
  * 真实 UI 改动流程：先改本原型 → 用户确认 → 再实现到 Compose 代码
+ * 2026-11-25：色板同步 Web 端 styles.css 设计令牌（主色降饱和 #3b6fd4），
+ *            新增成功色 / 圆角令牌；Web 与 Android 两端保持一致。
  * ============================================================ */
 
 /* ---------------- 手机壳（原型预览容器） ---------------- */
@@ -30,37 +32,53 @@
   position: relative;
   font-family: Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   background: var(--bg);
-  /* Material 3 色板（浅色，对应 Theme.kt LightColors） */
-  --primary: #2564CF;
+  /* Material 3 色板（浅色，对应 Theme.kt LightColors；2026-11-25 同步 Web 端） */
+  --primary: #3b6fd4;
   --on-primary: #fff;
-  --primary-dark: #1B4FB0;
-  --primary-light: #E8F0FE;
-  --on-primary-light: #1B4FB0;
-  --star: #FFB900;
-  --danger: #D13438;
-  --green: #107C10;
-  --bg: #F5F6F8;
+  --primary-dark: #2f5ebf;
+  --primary-light: #eaf0fc;
+  --on-primary-light: #244c9e;
+  --primary-subtle: #eaf0fc;
+  --primary-tint: #f4f7fd;
+  --star: #f5a623;
+  --danger: #c93b3b;
+  --danger-subtle: #fceeee;
+  --green: #107c10;
+  --success: #1e8e4e;
+  --success-subtle: #e9f6ee;
+  --bg: #f7f8fa;
   --surface: #fff;
-  --surface2: #F5F6F8;
-  --text: #1B1B1B;
-  --text2: #616161;
-  --outline: #E3E6EA;
+  --surface2: #f1f3f6;
+  --text: #1a1d23;
+  --text2: #5c6472;
+  --outline: #e7e9ee;
+  /* 圆角令牌（对应 Compose Shapes） */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 28px;
+  --r-pill: 999px;
 }
 .phone.dark {
   /* 深色（对应 Theme.kt DarkColors） */
-  --primary: #4D8DEA;
+  --primary: #4d8dea;
   --on-primary: #fff;
-  --primary-dark: #B3D1F7;
-  --primary-light: #22384F;
-  --on-primary-light: #B3D1F7;
-  --danger: #F1666B;
-  --green: #3FB950;
-  --bg: #14181F;
-  --surface: #1C222D;
-  --surface2: #232B38;
-  --text: #E8EBF0;
-  --text2: #A6B0BF;
-  --outline: #2C3542;
+  --primary-dark: #b3d1f7;
+  --primary-light: #22384f;
+  --on-primary-light: #b3d1f7;
+  --primary-subtle: #22384f;
+  --primary-tint: #1c2530;
+  --danger: #f1666b;
+  --danger-subtle: rgba(241, 102, 107, .14);
+  --green: #3fb950;
+  --success: #3fb950;
+  --success-subtle: rgba(63, 185, 80, .14);
+  --bg: #14181f;
+  --surface: #1c222d;
+  --surface2: #232b38;
+  --text: #e8ebf0;
+  --text2: #a6b0bf;
+  --outline: #2c3542;
 }
 
 /* 小屏（真手机浏览器）去壳全屏 */
@@ -247,7 +265,7 @@
 .login-body {
   flex: 1;
   overflow-y: auto;
-  padding: 40px 28px 24px;
+  padding: 40px 28px 36px;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -275,6 +293,15 @@
   color: var(--text2);
   text-align: center;
   line-height: 1.7;
+}
+/* 「设置自建服务器」：贴在表单底部，点击后上方露出地址输入框 */
+.login-server-toggle {
+  align-self: center;
+  margin-top: 18px;
+}
+/* 展开后的地址输入框：.otf-label 会浮在框顶上方 8px，需与上方提示文字留出间距 */
+#login-baseurl-wrap {
+  margin-top: 22px;
 }
 
 /* ---------------- 主界面内容区 ---------------- */
@@ -341,14 +368,19 @@
 
 /* ---------------- 任务卡片（TaskRow Card） ---------------- */
 .task-card {
+  position: relative;
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
   padding: 8px 12px;
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
+  /* 滑动手势：纵向交给原生滚动，横向由 JS 接管（对应 Compose SwipeToDismissBox） */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .task-check {
   flex: none;
@@ -376,6 +408,7 @@
 .task-chip { font-size: 11px; color: var(--primary); }
 .task-chip.dim { color: var(--text2); }
 .task-chip.overdue { color: var(--danger); }
+.task-chip.tag { color: var(--text2); }
 .task-star { flex: none; color: var(--star); font-size: 16px; }
 .task-trash-icon { flex: none; color: var(--danger); display: inline-flex; }
 .task-trash-icon svg { width: 20px; height: 20px; fill: currentColor; }
@@ -394,14 +427,14 @@
 .empty-icon { font-size: 56px; opacity: .8; }
 .empty-text { font-size: 15px; color: var(--text2); }
 
-/* Extended FAB */
+/* Extended FAB（置于底部快速输入栏上方，点击打开完整「添加任务」弹窗） */
 .fab {
   position: absolute;
   right: 16px;
-  bottom: 18px;
+  bottom: 76px;
   height: 46px;
   border: none;
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: var(--primary-light);
   color: var(--on-primary-light);
   font-size: 14px;
@@ -416,6 +449,126 @@
   z-index: 4;
 }
 .fab svg { width: 19px; height: 19px; fill: currentColor; }
+
+/* ---------------- 底部快速输入栏（提案：移动端快速捕获） ----------------
+ * 对应 Compose 实现：列表 pane 底部常驻输入行 + 发送按钮，回车即建（智能语法）；
+ * 完整字段（清单 / 标签 / 日期 / 提醒）仍走 FAB 唤起的添加任务弹窗。 */
+.quick-add {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--outline);
+  z-index: 4;
+}
+.quick-add input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: none;
+  outline: none;
+  background: var(--surface2);
+  border-radius: var(--r-pill);
+  padding: 0 16px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--text);
+}
+.quick-add input::placeholder { color: var(--text2); }
+.quick-add input:focus { background: var(--surface); box-shadow: 0 0 0 1.5px var(--primary) inset; }
+.quick-add-send {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.quick-add-send svg { width: 20px; height: 20px; fill: currentColor; }
+.quick-add-send:disabled { opacity: .45; cursor: default; }
+
+/* ---------------- 滑动手势（SwipeToDismissBox 原型示意） ---------------- */
+.swipe-ico {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--text2);
+  opacity: 0;
+  pointer-events: none;
+}
+.swipe-ico svg { width: 22px; height: 22px; fill: currentColor; }
+.swipe-ico.left { left: 14px; color: var(--success); }
+.swipe-ico.right { right: 14px; color: var(--danger); }
+
+/* ---------------- 下拉刷新指示器（PullToRefreshBox 原型示意） ---------------- */
+.ptr {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  margin-left: -11px;
+  z-index: 2;
+  pointer-events: none;
+}
+.spinner.primary { border: 2px solid var(--primary-light); border-top-color: var(--primary); }
+
+/* ---------------- 列表分组头（已完成收纳） ---------------- */
+.group-header {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text2);
+  padding: 10px 4px 2px;
+}
+
+/* ---------------- 「我的一天」面板（宽屏右栏，提案） ----------------
+ * 折叠屏展开未选中任务时右栏展示：今日进度 + 今日任务 + 建议；
+ * 选中任务后右栏切换为任务详情（三栏：导航栏 | 列表 | 详情）。 */
+.myday-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg);
+}
+.myday-progress-card {
+  flex: none;
+  background: var(--surface);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+}
+.myday-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.myday-progress-bar {
+  height: 6px;
+  background: var(--surface2);
+  border-radius: 3px;
+  margin: 8px 0 6px;
+  overflow: hidden;
+}
+.myday-progress-fill {
+  height: 100%;
+  background: var(--success);
+  border-radius: 3px;
+  transition: width .3s ease;
+}
+.myday-progress-sub { font-size: 11px; color: var(--text2); }
 
 /* ---------------- 抽屉（ModalDrawerSheet） ---------------- */
 .drawer-mask {
@@ -841,11 +994,23 @@
 .menu-item .menu-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------------- Snackbar ---------------- */
+.snackbar-action {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: #a8c7fa;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+  margin-left: 8px;
+}
 .snackbar {
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 34px;
+  bottom: 76px;
   background: #322F35;
   color: #E8E1F5;
   font-size: 13px;
@@ -853,6 +1018,10 @@
   padding: 12px 16px;
   z-index: 40;
   box-shadow: 0 4px 12px rgba(0, 0, 0, .3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 /* 手势导航条 */
@@ -1094,7 +1263,7 @@
   z-index: 1;
 }
 .week-event .cal-chip-time { font-weight: 700; }
-.week-event.overdue { color: var(--danger); background: rgba(209, 52, 56, .12); }
+.week-event.overdue { color: var(--danger); background: rgba(201, 59, 59, .12); }
 .week-event.completed { text-decoration: line-through; opacity: .65; background: var(--surface2); color: var(--text2); }
 .now-line {
   position: absolute;
@@ -1201,6 +1370,7 @@
 /* ---------------- 统一细滚动条（深浅主题都协调） ---------------- */
 .main-content::-webkit-scrollbar,
 .detail-body::-webkit-scrollbar,
+.myday-body::-webkit-scrollbar,
 .login-body::-webkit-scrollbar,
 .week-scroll::-webkit-scrollbar,
 .drawer::-webkit-scrollbar,
@@ -1211,6 +1381,7 @@
 }
 .main-content::-webkit-scrollbar-thumb,
 .detail-body::-webkit-scrollbar-thumb,
+.myday-body::-webkit-scrollbar-thumb,
 .login-body::-webkit-scrollbar-thumb,
 .week-scroll::-webkit-scrollbar-thumb,
 .drawer::-webkit-scrollbar-thumb,
@@ -1220,15 +1391,19 @@
   border-radius: 3px;
 }
 .main-content::-webkit-scrollbar-track,
+.myday-body::-webkit-scrollbar-track,
 .week-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+/* 列表容器： containment 避免下拉刷新与页面滚动纠缠 */
+.main-content, .myday-body { overscroll-behavior: contain; }
 
 /* ============================================================
  * 宽屏 / 折叠屏自适应布局（提案）
  * 对应真实实现 android/.../ui/adaptive/（AdaptiveHome / NavigationRail / 双栏）
  * · 窄屏：单列（列表 / 详情整屏切换），与现状一致
- * · 宽屏（折叠屏展开、平板）：「导航栏 | 列表 | 详情」三栏
+ * · 宽屏（折叠屏展开、平板）：「导航栏 | 列表 | 右栏」三栏：
+ *   未选中任务时右栏展示「我的一天」面板，选中任务后右栏切换为任务详情
  * ============================================================ */
 
 /* 应用区：窄屏单列，宽屏三栏 */
@@ -1238,6 +1413,9 @@
   display: flex;
   flex-direction: column;
 }
+
+/* 登录页独占整屏：否则与 .app-area 各占一半高度，底部「设置自建服务器」按钮会被挤出可视区 */
+.phone.show-login .app-area { display: none; }
 
 /* 导航栏（宽屏常驻，对应 Material3 NavigationRail） */
 .rail {
@@ -1313,14 +1491,98 @@
   border-right: 1px solid var(--outline);
 }
 .phone.wide #screen-detail { flex: 1.25 1 0; min-width: 0; }
+/* 右栏第二态：未选中任务时的「我的一天」面板（与详情栏同权重） */
+.phone.wide #screen-myday { flex: 1.25 1 0; min-width: 0; }
 .phone.wide #btn-menu { display: none; }
 .phone.wide #btn-back { display: none; }
 .phone.wide .gesture-bar { display: none; }
 .phone.wide .main-content { padding: 10px 14px 90px; }
 .phone.wide .detail-body { padding: 14px 22px 32px; }
 
+/* 宽屏下登录页内容限宽居中（否则输入框会被拉到 800+ px 宽） */
+.phone.wide .login-body > * {
+  max-width: 420px;
+  width: 100%;
+  align-self: center;
+}
+
 /* 宽屏下选中任务高亮（对应 Compose TaskRow 的 selected 态） */
 .task-card.selected {
   box-shadow: 0 0 0 1.5px var(--primary);
   background: var(--primary-light);
+}
+
+/* ================= 标签 ================= */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text2);
+  background: var(--surface2);
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin: 0 6px 4px 0;
+  line-height: 1.5;
+}
+.tag-chip-row { display: flex; flex-wrap: wrap; align-items: center; }
+.tag-pick-btn { margin-top: 2px; color: var(--primary); }
+
+.tag-pick-list { display: flex; flex-direction: column; }
+.tag-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text);
+  background: none;
+  border: none;
+  font-family: inherit;
+  text-align: left;
+  width: 100%;
+}
+.tag-pick-item:hover { background: var(--surface2); }
+.tag-pick-box {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 2px solid var(--text2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tag-pick-item.on .tag-pick-box { border-color: var(--primary); background: var(--primary); }
+.tag-pick-item.on .tag-pick-box::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translate(1px, -2px);
+}
+
+.tag-manage-list { display: flex; flex-direction: column; margin-bottom: 10px; }
+.tag-manage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  border-radius: 8px;
+}
+.tag-manage-row:hover { background: var(--surface2); }
+.tag-manage-name { flex: 1; font-size: 14px; color: var(--text); }
+.tag-manage-count { font-size: 11px; color: var(--text2); }
+.tag-manage-rename {
+  flex: 1;
+  font-size: 14px;
+  font-family: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
 }

@@ -8,7 +8,7 @@
 
 /**
  * 生成一套全新模拟数据（每次调用返回独立副本）
- * @returns {{folders:Array, lists:Array, tasks:Array, steps:Array, attachments:Array}}
+ * @returns {{folders:Array, lists:Array, tags:Array, tasks:Array, steps:Array, attachments:Array}}
  */
 function buildSeedData() {
   const T = todayStr();
@@ -21,22 +21,30 @@ function buildSeedData() {
   ];
 
   const lists = [
-    { id: 'l1', name: '项目排期', icon: '📋', color: '#2564CF', folderId: 'f1', sortOrder: 10, createdAt: iso(-28, '10:00'), updatedAt: iso(-2, '10:00') },
+    { id: 'l1', name: '项目排期', icon: '📋', color: '#3b6fd4', folderId: 'f1', sortOrder: 10, createdAt: iso(-28, '10:00'), updatedAt: iso(-2, '10:00') },
     { id: 'l2', name: '日常开发', icon: '💻', color: '#00B7C3', folderId: 'f1', sortOrder: 20, createdAt: iso(-28, '10:00'), updatedAt: iso(-2, '10:00') },
     { id: 'l3', name: '购物清单', icon: '🛒', color: '#107C10', folderId: 'f2', sortOrder: 10, createdAt: iso(-28, '10:00'), updatedAt: iso(-2, '10:00') },
     { id: 'l4', name: '学习笔记', icon: '📚', color: '#8764B8', folderId: null, sortOrder: 30, createdAt: iso(-28, '10:00'), updatedAt: iso(-2, '10:00') },
   ];
 
+  /* 标签（跨清单的用户级标签，一个任务可挂多个） */
+  const tags = [
+    { id: 'g1', name: '工作', deleted: false, createdAt: iso(-20, '11:00'), updatedAt: iso(-2, '11:00') },
+    { id: 'g2', name: '私事', deleted: false, createdAt: iso(-19, '11:00'), updatedAt: iso(-2, '11:00') },
+    { id: 'g3', name: '紧急', deleted: false, createdAt: iso(-18, '11:00'), updatedAt: iso(-2, '11:00') },
+  ];
+
   /* 任务字段对齐后端 Todo 实体（dueDate/dueTime/dueEndTime/reminderAt/repeatType…） */
   const tasks = [
-    { id: 't1', title: '整理季度 OKR 评审材料', listId: 'l1', notes: '重点补充 Q4 增长数据与风险项。', dueDate: T, dueTime: '15:00', dueEndTime: '17:00', reminderAt: iso(0, '14:00'), important: true, myDayDate: T, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 10, createdAt: iso(-3, '09:00'), updatedAt: iso(0, '08:30') },
-    { id: 't2', title: '修复同步冲突时步骤丢失的问题', listId: 'l2', notes: '复现路径：双端同时编辑同一任务的步骤。', dueDate: T, dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: T, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 20, createdAt: iso(-3, '09:00'), updatedAt: iso(0, '08:31') },
-    { id: 't3', title: '回复合作方邮件（合同条款确认）', listId: null, notes: null, dueDate: D(-1), dueTime: '10:00', dueEndTime: '11:30', reminderAt: null, important: true, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 30, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
-    { id: 't13', title: '给客户发送项目进度周报', listId: 'l1', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null, important: true, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 40, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
-    { id: 't4', title: '准备周五周会演示', listId: 'l1', notes: null, dueDate: D(1), dueTime: '10:00', dueEndTime: '11:00', reminderAt: null, important: false, myDayDate: null, completed: false, repeatType: 'WEEKLY', repeatInterval: 1, deleted: false, sortOrder: 50, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
-    { id: 't5', title: '采购周末露营物资', listId: 'l3', notes: null, dueDate: D(3), dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 60, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
-    { id: 't6', title: '阅读《深入浅出 React》第 5 章', listId: 'l4', notes: null, dueDate: D(7), dueTime: '21:00', dueEndTime: '22:30', reminderAt: null, important: false, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 70, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
-    { id: 't7', title: '预约年度体检', listId: null, notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: iso(1, '09:00'), important: false, myDayDate: T, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 80, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't1', tagIds: ['g1', 'g3'], title: '整理季度 OKR 评审材料', listId: 'l1', notes: '重点补充 Q4 增长数据与风险项。', dueDate: T, dueTime: '15:00', dueEndTime: '17:00', reminderAt: iso(0, '14:00'), important: true, myDayDate: T, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 10, createdAt: iso(-3, '09:00'), updatedAt: iso(0, '08:30') },
+    { id: 't2', tagIds: ['g1'], title: '修复同步冲突时步骤丢失的问题', listId: 'l2', notes: '复现路径：双端同时编辑同一任务的步骤。', dueDate: T, dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: T, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 20, createdAt: iso(-3, '09:00'), updatedAt: iso(0, '08:31') },
+    { id: 't3', tagIds: ['g1', 'g3'], title: '回复合作方邮件（合同条款确认）', listId: null, notes: null, dueDate: D(-1), dueTime: '10:00', dueEndTime: '11:30', reminderAt: null, important: true, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 30, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't13', tagIds: ['g1'], title: '给客户发送项目进度周报', listId: 'l1', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null, important: true, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 40, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't4', tagIds: ['g1'], title: '准备周五周会演示', listId: 'l1', notes: null, dueDate: D(1), dueTime: '10:00', dueEndTime: '11:00', reminderAt: null, important: false, myDayDate: null, completed: false, repeatType: 'WEEKLY', repeatInterval: 1, deleted: false, sortOrder: 50, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't5', tagIds: ['g2'], title: '采购周末露营物资', listId: 'l3', notes: null, dueDate: D(3), dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 60, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't6', tagIds: ['g2'], title: '阅读《深入浅出 React》第 5 章', listId: 'l4', notes: null, dueDate: D(7), dueTime: '21:00', dueEndTime: '22:30', reminderAt: null, important: false, myDayDate: null, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 70, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't7', tagIds: ['g2'], title: '预约年度体检', listId: null, notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: iso(1, '09:00'), important: false, myDayDate: T, completed: false, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 80, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '09:00') },
+    { id: 't14', title: '晨跑 5 公里', listId: null, notes: null, dueDate: T, dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: T, completed: true, repeatType: 'DAILY', repeatInterval: 1, deleted: false, sortOrder: 85, createdAt: iso(-3, '09:00'), updatedAt: iso(0, '07:40') },
     { id: 't8', title: '写周报', listId: 'l2', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: null, completed: true, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 90, createdAt: iso(-3, '09:00'), updatedAt: iso(-1, '18:00') },
     { id: 't9', title: '更新 API 文档 sync 一节', listId: 'l2', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null, important: true, myDayDate: null, completed: true, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 100, createdAt: iso(-3, '09:00'), updatedAt: iso(-2, '18:00') },
     { id: 't10', title: '缴纳水电费', listId: 'l3', notes: null, dueDate: null, dueTime: null, dueEndTime: null, reminderAt: null, important: false, myDayDate: null, completed: true, repeatType: 'NONE', repeatInterval: 1, deleted: false, sortOrder: 110, createdAt: iso(-3, '09:00'), updatedAt: iso(-3, '18:00') },
@@ -63,7 +71,7 @@ function buildSeedData() {
     { id: 'a2', taskId: 't1', name: '数据汇总.xlsx', size: 98413, createdAt: iso(-2, '11:05') },
   ];
 
-  return { folders, lists, tasks, steps, attachments };
+  return { folders, lists, tags, tasks, steps, attachments };
 }
 
 /** 模拟账号 */

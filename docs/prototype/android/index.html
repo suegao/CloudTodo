@@ -6,6 +6,8 @@
   · 提案功能（真实 App 尚未实现，待确认后编码）：
       1. 日历视图（月/周，抽屉新增入口）——对齐 Web 端
       2. 任务起止时间字段（任务时间 / 结束时间）——对齐 Web/后端 dueTime/dueEndTime
+      3. 折叠屏展开右栏「我的一天」面板（2026-11-25，未选中任务时展示，选中后切详情）
+      4. 移动端组件：底部快速输入栏 + FAB / 任务行滑动手势 / 下拉刷新（2026-11-25）
   · 交互全部为纯前端模拟，无任何网络请求；刷新页面即重置
   详见 docs/prototype/README.md
 ============================================================ -->
@@ -50,10 +52,6 @@
           <div class="login-subtitle">跨设备云同步待办 · Web &amp; Android</div>
 
           <div class="otf">
-            <span class="otf-label">服务器地址</span>
-            <input id="login-baseurl" type="text" placeholder="http://10.0.2.2:8080">
-          </div>
-          <div class="otf">
             <span class="otf-label">邮箱</span>
             <input id="login-email" type="email" placeholder="you@example.com">
           </div>
@@ -72,17 +70,25 @@
           <button id="login-submit" class="btn-filled login-submit" type="button">登 录</button>
           <button id="login-toggle" class="text-btn login-toggle" type="button">没有账号？去注册</button>
 
-          <div class="login-hint">数据通过账号在多端同步 · 附件支持本地/MinIO 对象存储<br>模拟器访问本机服务用 10.0.2.2，真机用电脑局域网 IP</div>
+          <div class="login-hint">默认连接云端服务器，数据通过账号在多端同步<br>附件支持本地磁盘 / MinIO 对象存储</div>
+
+          <div class="otf hidden" id="login-baseurl-wrap">
+            <span class="otf-label">自建服务器地址</span>
+            <input id="login-baseurl" type="text" placeholder="https://todo.codesue.dev">
+          </div>
+          <button id="login-server-toggle" class="text-btn login-server-toggle" type="button">设置自建服务器</button>
         </div>
       </section>
 
-      <!-- ====== 应用区：窄屏为单列，宽屏（折叠屏展开）为「导航栏 | 列表 | 详情」三栏 ====== -->
+      <!-- ====== 应用区：窄屏为单列，宽屏（折叠屏展开）为「导航栏 | 列表 | 右栏」三栏 ====== -->
       <div class="app-area">
         <!-- 常驻导航栏（宽屏；对应 NavigationRail） -->
         <aside id="rail" class="rail"></aside>
 
       <!-- ==================== 主界面（MainScreen.kt） ==================== -->
       <section id="screen-main" class="screen hidden">
+        <!-- 下拉刷新指示器（PullToRefreshBox，提案） -->
+        <div id="ptr" class="ptr hidden"><span class="spinner primary"></span></div>
         <header class="topbar">
           <button id="btn-menu" class="icon-btn" title="抽屉">☰</button>
           <div class="topbar-titles">
@@ -109,6 +115,12 @@
 
         <div id="main-content" class="main-content"></div>
 
+        <!-- 底部快速输入栏（提案：回车即建，支持智能语法；完整字段走 FAB 弹窗） -->
+        <div id="quick-add" class="quick-add">
+          <input id="quick-add-input" type="text" maxlength="512" placeholder="添加任务，如：明天3点 #工作">
+          <button id="quick-add-send" class="quick-add-send" type="button" title="添加" disabled><i data-icon="add"></i></button>
+        </div>
+
         <button id="fab" class="fab" type="button"><i data-icon="add"></i>添加任务</button>
       </section>
 
@@ -124,6 +136,17 @@
           </div>
         </header>
         <div id="detail-body" class="detail-body"></div>
+      </section>
+
+      <!-- ============ 宽屏右栏：「我的一天」面板（提案，未选中任务时展示） ============ -->
+      <section id="screen-myday" class="screen hidden">
+        <header class="topbar">
+          <div class="topbar-titles">
+            <div class="topbar-title-text">☀ 我的一天</div>
+            <div id="myday-date" class="topbar-subtitle">今天</div>
+          </div>
+        </header>
+        <div id="myday-body" class="myday-body"></div>
       </section>
       </div><!-- /.app-area -->
 
@@ -142,6 +165,16 @@
           </div>
           <div id="drawer-lists"></div>
         </div>
+        <div class="drawer-section">
+          <div class="drawer-section-head">
+            <span>标签</span>
+            <span class="drawer-section-actions">
+              <button id="btn-manage-tags" class="icon-btn-sm" title="管理标签"><i data-icon="edit"></i></button>
+              <button id="btn-new-tag" class="icon-btn-sm" title="新建标签"><i data-icon="add"></i></button>
+            </span>
+          </div>
+          <div id="drawer-tags"></div>
+        </div>
         <div class="drawer-footer">
           <div id="drawer-storage" class="drawer-storage">存储: 本地磁盘</div>
           <button id="btn-logout" class="drawer-item" type="button">🚪 退出登录</button>
@@ -159,10 +192,13 @@
             <span class="otf-label">任务标题</span>
             <input id="add-input" type="text" placeholder="如：明天下午3点开会 #工作 !">
           </div>
-          <div id="add-syntax-hint" class="syntax-hint hidden">✨ 检测到智能语法，将自动识别日期/提醒/重复/清单/星标</div>
+          <div id="add-syntax-hint" class="syntax-hint hidden">✨ 检测到智能语法，将自动识别日期/提醒/重复/标签/清单/星标</div>
           <div id="add-prefill" class="add-prefill hidden"></div>
           <div class="dlg-field-label">所属清单</div>
           <div id="add-lists" class="dlg-radio-list"></div>
+          <div class="dlg-field-label">标签</div>
+          <div id="add-tags" class="tag-chip-row"></div>
+          <button id="add-tag-pick" class="text-btn tag-pick-btn" type="button">＋ 添加标签</button>
         </div>
         <div class="dlg-actions">
           <button class="text-btn" data-dlg-close type="button">取消</button>
@@ -254,6 +290,38 @@
         <div class="dlg-actions">
           <button class="text-btn" data-dlg-close type="button">取消</button>
           <button id="tp-ok" class="text-btn primary" type="button">确定</button>
+        </div>
+      </div>
+
+      <!-- 标签管理（新建 / 重命名 / 删除） -->
+      <div id="dlg-tag" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title">管理标签</div>
+        <div class="dlg-body dlg-scroll">
+          <div id="tag-manage-list" class="tag-manage-list"></div>
+          <div class="dlg-field-label">新建标签</div>
+          <div class="otf">
+            <input id="tag-new-name" type="text" maxlength="64" placeholder="如：工作 / 紧急">
+          </div>
+        </div>
+        <div class="dlg-actions space-between">
+          <button id="tag-new-ok" class="text-btn primary" type="button">创建</button>
+          <button class="text-btn" data-dlg-close type="button">完成</button>
+        </div>
+      </div>
+
+      <!-- 标签选择（勾选已有标签 / 新建） -->
+      <div id="dlg-tag-pick" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title">选择标签</div>
+        <div class="dlg-body dlg-scroll">
+          <div id="tag-pick-list" class="tag-pick-list"></div>
+          <div class="dlg-field-label">新建标签</div>
+          <div class="otf">
+            <input id="tag-pick-new" type="text" maxlength="64" placeholder="新建标签">
+          </div>
+        </div>
+        <div class="dlg-actions">
+          <button class="text-btn" data-dlg-close type="button">取消</button>
+          <button id="tag-pick-new-ok" class="text-btn primary" type="button">创建并选中</button>
         </div>
       </div>
 
