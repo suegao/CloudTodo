@@ -11,6 +11,7 @@ import com.cloudtodo.android.data.remote.dto.StepDto
 import com.cloudtodo.android.data.remote.dto.StorageInfoDto
 import com.cloudtodo.android.data.remote.dto.SyncChangesDto
 import com.cloudtodo.android.data.remote.dto.SyncPushDto
+import com.cloudtodo.android.data.remote.dto.TagDto
 import com.cloudtodo.android.data.remote.dto.SyncPushResultDto
 import com.cloudtodo.android.data.remote.dto.TaskDto
 import okhttp3.MultipartBody
@@ -66,6 +67,20 @@ interface ApiService {
 
     @DELETE("api/lists/{id}")
     suspend fun deleteList(@Path("id") id: String): Response<Unit>
+
+    /* ---------------- 标签 ---------------- */
+
+    @GET("api/tags")
+    suspend fun tags(): List<TagDto>
+
+    @POST("api/tags")
+    suspend fun createTag(@Body tag: TagDto): TagDto
+
+    @PUT("api/tags/{id}")
+    suspend fun updateTag(@Path("id") id: String, @Body tag: TagDto): TagDto
+
+    @DELETE("api/tags/{id}")
+    suspend fun deleteTag(@Path("id") id: String): Response<Unit>
 
     @GET("api/folders")
     suspend fun folders(): List<FolderDto>

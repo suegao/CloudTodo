@@ -2,6 +2,7 @@ package com.cloudtodo.android.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,16 +12,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
@@ -61,6 +68,7 @@ import androidx.core.content.FileProvider
 import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
+import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.util.DateUtils
@@ -78,6 +86,7 @@ fun TaskDetailScreen(
     steps: List<StepEntity>,
     attachments: List<AttachmentEntity>,
     lists: List<ListEntity>,
+    tags: List<TagEntity>,
     viewModel: MainViewModel,
     onBack: () -> Unit,
 ) {
@@ -90,6 +99,7 @@ fun TaskDetailScreen(
         steps = steps,
         attachments = attachments,
         lists = lists,
+        tags = tags,
         viewModel = viewModel,
         showBackButton = true,
         onBack = onBack,
@@ -101,22 +111,26 @@ fun TaskDetailScreen(
  *
  * 与 [TaskDetailScreen] 的差异：
  * - 任务为 null 时渲染空状态而不是返回（双栏模式下右侧需要常驻）。
- * - 顶栏可隐藏返回箭头（双栏模式由左栏承担导航）。
+ * - 顶栏可隐藏返回箭头（双栏模式由左栏承担导航），改为「收起」按钮取消选中，
+ *   右栏回到「我的一天」面板（onCollapse 非空时展示）。
  * - 内容最大宽度 640dp，避免超宽屏下文字被拉伸。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskDetailPane(
     task: TaskEntity?,
     steps: List<StepEntity>,
     attachments: List<AttachmentEntity>,
     lists: List<ListEntity>,
+    tags: List<TagEntity>,
     viewModel: MainViewModel,
     modifier: Modifier = Modifier,
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
     topBarWindowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
     showBackButton: Boolean = true,
     onBack: () -> Unit = {},
+    /** 宽屏取消选中（收起详情回「我的一天」面板）；null = 不展示收起按钮 */
+    onCollapse: (() -> Unit)? = null,
 ) {
     if (task == null) {
         EmptyDetailPane(modifier)
@@ -136,6 +150,7 @@ fun TaskDetailPane(
     var showDueEndTimePicker by remember { mutableStateOf(false) }
     var showListMenu by remember { mutableStateOf(false) }
     var showRepeatMenu by remember { mutableStateOf(false) }
+    var showTagMenu by remember { mutableStateOf(false) }
     var pendingReminderDate by remember { mutableStateOf<LocalDate?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -172,6 +187,11 @@ fun TaskDetailPane(
                     if (showBackButton) {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    } else if (onCollapse != null) {
+                        // 宽屏：收起详情，右栏回到「我的一天」面板
+                        IconButton(onClick = onCollapse) {
+                            Icon(Icons.Filled.Close, contentDescription = "收起")
                         }
                     }
                 },
@@ -258,6 +278,95 @@ fun TaskDetailPane(
                                         viewModel.setList(task.id, list.id)
                                         showListMenu = false
                                     },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                DetailRow(label = "标签") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // 已挂标签：chip + × 移除
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            task.tagIds.forEach { gid ->
+                                val tag = tags.firstOrNull { it.id == gid }
+                                if (tag != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceVariant,
+                                                RoundedCornerShape(12.dp),
+                                            )
+                                            .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "# ${tag.name}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.setTaskTags(
+                                                    task.id,
+                                                    task.tagIds - gid,
+                                                )
+                                            },
+                                            modifier = Modifier.size(20.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Clear,
+                                                contentDescription = "移除标签",
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showTagMenu = true }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                if (task.tagIds.isEmpty()) "添加标签" else "编辑标签",
+                                color = if (task.tagIds.isEmpty()) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = showTagMenu, onDismissRequest = { showTagMenu = false }) {
+                            tags.forEach { tag ->
+                                val on = task.tagIds.contains(tag.id)
+                                DropdownMenuItem(
+                                    text = { Text("# ${tag.name}") },
+                                    trailingIcon = {
+                                        if (on) {
+                                            Icon(Icons.Filled.Check, contentDescription = "已选中")
+                                        }
+                                    },
+                                    onClick = {
+                                        val next = if (on) {
+                                            task.tagIds - tag.id
+                                        } else {
+                                            task.tagIds + tag.id
+                                        }
+                                        viewModel.setTaskTags(task.id, next)
+                                        showTagMenu = false
+                                    },
+                                )
+                            }
+                            if (tags.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("还没有标签，先在抽屉里新建") },
+                                    onClick = { showTagMenu = false },
                                 )
                             }
                         }

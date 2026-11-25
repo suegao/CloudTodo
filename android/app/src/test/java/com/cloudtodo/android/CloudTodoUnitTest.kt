@@ -9,7 +9,11 @@ import com.cloudtodo.android.data.local.db.dao.TaskDao
 import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
+import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
+import com.cloudtodo.android.data.remote.dto.TagDto
+import com.cloudtodo.android.domain.model.FilterSpec
+import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.data.remote.dto.TaskDto
 import com.cloudtodo.android.data.repository.toDto
 import com.cloudtodo.android.data.repository.toEntity
@@ -109,6 +113,44 @@ class CloudTodoUnitTest {
         assertEquals(2, entity.repeatInterval)
         assertEquals(10.0, entity.sortOrder!!, 0.001)
         assertTrue(!entity.dirty) // 拉取落库视为已同步
+    }
+
+    @Test
+    fun taskEntityDefaults_haveNoTags() {
+        val task = TaskEntity(id = "t4", title = "无标签")
+        assertTrue(task.tagIds.isEmpty())
+    }
+
+    @Test
+    fun dtoToEntityMapping_carriesTagIds() {
+        val dto = TaskDto(
+            id = "t5", title = "带标签", tagIds = listOf("g1", "g3"),
+        )
+        val entity = dto.toEntity()
+        assertEquals(listOf("g1", "g3"), entity.tagIds)
+        // 回传 DTO 时标签原样保留（同步协议靠它传递任务↔标签引用）
+        assertEquals(listOf("g1", "g3"), entity.toDto().tagIds)
+    }
+
+    @Test
+    fun tagDtoEntityMapping() {
+        val dto = TagDto(id = "g1", name = "工作", updatedAt = "2026-11-19T10:00:00")
+        val entity = dto.toEntity()
+        assertEquals("g1", entity.id)
+        assertEquals("工作", entity.name)
+        assertTrue(!entity.deleted)
+        assertTrue(!entity.dirty) // 拉取落库视为已同步
+        // 回传时保留名称与删除标记
+        val back = entity.toDto()
+        assertEquals("工作", back.name)
+        assertTrue(!back.deleted)
+    }
+
+    @Test
+    fun filterSpec_key_forTag() {
+        val spec = FilterSpec(TaskFilter.TAG, tagId = "g1")
+        assertEquals("tag:g1", spec.key)
+        assertEquals("list:l1", FilterSpec(TaskFilter.LIST, listId = "l1").key)
     }
 
     @Test

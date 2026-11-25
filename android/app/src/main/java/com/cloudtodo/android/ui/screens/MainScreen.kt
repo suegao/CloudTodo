@@ -1,5 +1,7 @@
 package com.cloudtodo.android.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,17 +15,22 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -42,9 +49,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,10 +66,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,12 +85,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cloudtodo.android.data.local.db.entity.FolderEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
+import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.domain.model.FilterSpec
 import com.cloudtodo.android.domain.model.TaskFilter
@@ -141,11 +160,15 @@ fun TaskListPane(
     /** 正在编辑的清单；null = 新建清单 */
     var editingList by remember { mutableStateOf<ListEntity?>(null) }
 
+    // Snackbar：软删除的消息带「撤销」动作（恢复任务）
     LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.consumeMessage()
-        }
+        val msg = state.message ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = msg,
+            actionLabel = if (state.undoDelete) "撤销" else null,
+        )
+        if (result == SnackbarResult.ActionPerformed && state.undoDelete) viewModel.undoDelete()
+        viewModel.consumeMessage()
     }
 
     ModalNavigationDrawer(
@@ -172,6 +195,9 @@ fun TaskListPane(
                         editingList = it
                         showListDialog = true
                     },
+                    onCreateTag = { viewModel.createTag(it) },
+                    onRenameTag = { id, name -> viewModel.renameTag(id, name) },
+                    onDeleteTag = { id -> viewModel.deleteTag(id) },
                     onLogout = onLogout,
                 )
             }
@@ -185,7 +211,7 @@ fun TaskListPane(
                     windowInsets = topBarWindowInsets,
                     title = {
                         Column {
-                            Text(filterTitle(state.filter))
+                            Text(filterTitle(state.filter, state.tags))
                             Text(
                                 text = state.lastSyncText,
                                 style = MaterialTheme.typography.bodySmall,
@@ -252,101 +278,125 @@ fun TaskListPane(
             },
             floatingActionButton = {
                 if (state.filter.filter != TaskFilter.TRASH) {
-                    ExtendedFloatingActionButton(
+                    // 底部已有快速输入栏，FAB 收敛为「完整选项」入口（清单 / 标签 / 日期 / 提醒）
+                    FloatingActionButton(
                         onClick = {
                             addPrefill = null
                             showAddDialog = true
                         },
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text("添加任务") },
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "添加任务（完整选项）")
+                    }
+                }
+            },
+            bottomBar = {
+                // 底部快速输入栏：回车即建（智能语法）；回收站视图不提供添加入口
+                if (state.filter.filter != TaskFilter.TRASH) {
+                    QuickAddBar(
+                        onCreate = { text -> viewModel.quickCreate(text) },
                     )
                 }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { padding ->
-            Column(modifier = Modifier.padding(padding)) {
-                // 搜索栏
-                if (showSearch) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = searchKeyword,
-                            onValueChange = { searchKeyword = it },
-                            placeholder = { Text("搜索任务标题") },
-                            singleLine = true,
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchKeyword.isNotEmpty()) {
-                                    IconButton(onClick = {
-                                        searchKeyword = ""
-                                        viewModel.setFilter(FilterSpec(TaskFilter.ALL))
-                                    }) {
-                                        Icon(Icons.Filled.Clear, contentDescription = "清空")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = searchIncludeCompleted,
-                                onCheckedChange = {
-                                    searchIncludeCompleted = it
-                                    if (searchKeyword.isNotBlank()) {
-                                        viewModel.search(searchKeyword, it)
+            ) { padding ->
+                // 下拉刷新同步（isRefreshing 与顶栏同步按钮共用同一状态）
+                PullToRefreshBox(
+                    isRefreshing = state.syncing,
+                    onRefresh = { viewModel.syncNow() },
+                    modifier = Modifier.padding(padding),
+                ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // 搜索栏
+                    if (showSearch) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = searchKeyword,
+                                onValueChange = { searchKeyword = it },
+                                placeholder = { Text("搜索任务标题") },
+                                singleLine = true,
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    if (searchKeyword.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            searchKeyword = ""
+                                            viewModel.setFilter(FilterSpec(TaskFilter.ALL))
+                                        }) {
+                                            Icon(Icons.Filled.Clear, contentDescription = "清空")
+                                        }
                                     }
                                 },
+                                modifier = Modifier.weight(1f),
                             )
-                            Text("含已完成", style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.width(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = searchIncludeCompleted,
+                                    onCheckedChange = {
+                                        searchIncludeCompleted = it
+                                        if (searchKeyword.isNotBlank()) {
+                                            viewModel.search(searchKeyword, it)
+                                        }
+                                    },
+                                )
+                                Text("含已完成", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            TextButton(
+                                onClick = { viewModel.search(searchKeyword, searchIncludeCompleted) },
+                                enabled = searchKeyword.isNotBlank(),
+                            ) { Text("搜索") }
                         }
-                        Spacer(Modifier.width(4.dp))
-                        TextButton(
-                            onClick = { viewModel.search(searchKeyword, searchIncludeCompleted) },
-                            enabled = searchKeyword.isNotBlank(),
-                        ) { Text("搜索") }
                     }
+                    TaskListContent(
+                        state = state,
+                        modifier = Modifier,
+                        selectedTaskId = selectedTaskId,
+                        onToggleComplete = { viewModel.setCompleted(it.id, !it.completed) },
+                        onToggleImportant = { viewModel.setImportant(it.id, !it.important) },
+                        onAddToMyDay = { viewModel.setMyDay(it.id, DateUtils.today()) },
+                        onDelete = { viewModel.deleteTask(it.id) },
+                        onRestore = { viewModel.restoreTask(it.id) },
+                        onPermanentDelete = { viewModel.deleteTaskPermanent(it.id) },
+                        onOpenTask = onOpenTask,
+                        onCreateAt = { date, time, endTime ->
+                            addPrefill = TaskPrefill(date, time, endTime)
+                            showAddDialog = true
+                        },
+                    )
                 }
-                TaskListContent(
-                    state = state,
-                    modifier = Modifier,
-                    selectedTaskId = selectedTaskId,
-                    onToggleComplete = { viewModel.setCompleted(it.id, !it.completed) },
-                    onToggleImportant = { viewModel.setImportant(it.id, !it.important) },
-                    onAddToMyDay = { viewModel.setMyDay(it.id, DateUtils.today()) },
-                    onRestore = { viewModel.restoreTask(it.id) },
-                    onPermanentDelete = { viewModel.deleteTaskPermanent(it.id) },
-                    onOpenTask = onOpenTask,
-                    onCreateAt = { date, time, endTime ->
-                        addPrefill = TaskPrefill(date, time, endTime)
-                        showAddDialog = true
-                    },
-                )
+                }   // PullToRefreshBox
             }
         }
-    }
 
     if (showAddDialog) {
         val isListView = state.filter.filter == TaskFilter.LIST
         AddTaskDialog(
             initialListId = if (isListView) state.filter.listId else null,
             lists = state.lists,
+            tags = state.tags,
+            initialTagIds = if (state.filter.filter == TaskFilter.TAG) {
+                listOfNotNull(state.filter.tagId)
+            } else {
+                emptyList()
+            },
             prefill = addPrefill,
-            smartCreate = { text, listChoice ->
+            smartCreate = { text, listChoice, tagIds ->
                 viewModel.createTaskSmart(
                     text,
                     chosenListId = listChoice,
                     prefillDueDate = addPrefill?.date,
                     prefillDueTime = addPrefill?.time,
                     prefillDueEndTime = addPrefill?.endTime,
+                    tagIds = tagIds,
                 )
             },
-            plainCreate = { title, listId, date, time, endTime ->
-                viewModel.createTask(title, listId, date, time, endTime)
+            plainCreate = { title, listId, date, time, endTime, tagIds ->
+                viewModel.createTask(title, listId, date, time, endTime, tagIds)
             },
             onDismiss = {
                 showAddDialog = false
@@ -396,9 +446,13 @@ fun TaskListPane(
 }
 
 @Composable
-private fun filterTitle(spec: FilterSpec): String {
+private fun filterTitle(spec: FilterSpec, tags: List<TagEntity> = emptyList()): String {
     if (spec.filter == TaskFilter.LIST) return "清单任务"
     if (spec.filter == TaskFilter.SEARCH) return "搜索: ${spec.keyword}"
+    if (spec.filter == TaskFilter.TAG) {
+        val name = tags.firstOrNull { it.id == spec.tagId }?.name ?: ""
+        return "# $name"
+    }
     return spec.filter.label
 }
 
@@ -414,10 +468,18 @@ private fun DrawerContent(
     onRenameFolder: (String, String) -> Unit,
     onDeleteFolder: (String) -> Unit,
     onEditList: (ListEntity) -> Unit,
+    onCreateTag: (String) -> Unit,
+    onRenameTag: (String, String) -> Unit,
+    onDeleteTag: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
     var showFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
+    var showTagDialog by remember { mutableStateOf(false) }
+    var newTagName by remember { mutableStateOf("") }
+    var showTagManage by remember { mutableStateOf(false) }
+    var renamingTag by remember { mutableStateOf<TagEntity?>(null) }
+    var renamingTagName by remember { mutableStateOf("") }
 
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
         Text(
@@ -549,6 +611,63 @@ private fun DrawerContent(
             )
         }
 
+        // 标签区（跨清单的用户级标签，一个任务可挂多个）
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "标签",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            IconButton(onClick = { newTagName = ""; showTagDialog = true }) {
+                Icon(Icons.Filled.Add, contentDescription = "新建标签")
+            }
+        }
+        state.tags.forEach { tag ->
+            val count = state.tagCounts[tag.id] ?: 0
+            NavigationDrawerItem(
+                label = { Text("# ${tag.name}") },
+                icon = { Text("#") },
+                badge = {
+                    if (count > 0) {
+                        Text(
+                            count.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                selected = currentKey == "tag:${tag.id}",
+                onClick = { onSelect(FilterSpec(TaskFilter.TAG, tagId = tag.id)) },
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
+        if (state.tags.isEmpty()) {
+            Text(
+                "暂无标签，点击 + 新建",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+        if (state.tags.isNotEmpty()) {
+            NavigationDrawerItem(
+                label = { Text("管理标签") },
+                icon = { Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                selected = false,
+                onClick = { showTagManage = true },
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
+
         Spacer(Modifier.height(16.dp))
         Text(
             "存储: " + when (state.storageType) {
@@ -566,6 +685,93 @@ private fun DrawerContent(
             selected = false,
             onClick = onLogout,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+
+    // 新建标签
+    if (showTagDialog) {
+        AlertDialog(
+            onDismissRequest = { showTagDialog = false },
+            title = { Text("新建标签") },
+            text = {
+                OutlinedTextField(
+                    value = newTagName,
+                    onValueChange = { newTagName = it },
+                    singleLine = true,
+                    label = { Text("标签名称") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onCreateTag(newTagName)
+                    showTagDialog = false
+                }) { Text("创建") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTagDialog = false }) { Text("取消") }
+            },
+        )
+    }
+
+    // 管理标签（重命名 / 删除）
+    if (showTagManage) {
+        AlertDialog(
+            onDismissRequest = { showTagManage = false },
+            title = { Text("管理标签") },
+            text = {
+                Column {
+                    if (state.tags.isEmpty()) {
+                        Text("还没有标签", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    state.tags.forEach { tag ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("# ${tag.name}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = {
+                                renamingTag = tag
+                                renamingTagName = tag.name
+                            }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "重命名", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeleteTag(tag.id) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "删除", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTagManage = false }) { Text("完成") }
+            },
+        )
+    }
+
+    // 重命名标签
+    renamingTag?.let { tag ->
+        AlertDialog(
+            onDismissRequest = { renamingTag = null },
+            title = { Text("重命名标签") },
+            text = {
+                OutlinedTextField(
+                    value = renamingTagName,
+                    onValueChange = { renamingTagName = it },
+                    singleLine = true,
+                    label = { Text("标签名称") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRenameTag(tag.id, renamingTagName)
+                    renamingTag = null
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingTag = null }) { Text("取消") }
+            },
         )
     }
 
@@ -772,6 +978,7 @@ internal fun TaskListContent(
     onToggleComplete: (TaskEntity) -> Unit,
     onToggleImportant: (TaskEntity) -> Unit,
     onAddToMyDay: (TaskEntity) -> Unit,
+    onDelete: (TaskEntity) -> Unit,
     onRestore: (TaskEntity) -> Unit,
     onPermanentDelete: (TaskEntity) -> Unit,
     onOpenTask: (String) -> Unit,
@@ -865,6 +1072,10 @@ internal fun TaskListContent(
         return
     }
     // 宽屏下按可用宽度自动分列（窄屏 1 列，宽屏 2–3 列）
+    // 混合视图（如搜索含已完成）：未完成在前，完成态收入「已完成 (N)」分组
+    val mixed = tasks.any { it.completed } && tasks.any { !it.completed }
+    val ordered = if (mixed) tasks.sortedBy { it.completed } else tasks
+    val doneCount = tasks.count { it.completed }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columns = AdaptiveLayoutPolicy.columnsFor(maxWidth.value)
         LazyVerticalGrid(
@@ -874,121 +1085,286 @@ internal fun TaskListContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            gridItems(tasks, key = { it.id }) { task ->
-                TaskRow(
-                    task = task,
-                    inTrash = state.filter.filter == TaskFilter.TRASH,
-                    selected = task.id == selectedTaskId,
-                    onToggleComplete = { onToggleComplete(task) },
-                    onToggleImportant = { onToggleImportant(task) },
-                    onRestore = { onRestore(task) },
-                    onPermanentDelete = { onPermanentDelete(task) },
-                    onClick = {
-                        if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
-                    },
-                )
+            var completedHeaderInserted = false
+            ordered.forEach { task ->
+                if (mixed && task.completed && !completedHeaderInserted) {
+                    completedHeaderInserted = true
+                    item(span = { GridItemSpan(maxCurrentLineSpan) }) {
+                        GroupHeader("已完成 ($doneCount)")
+                    }
+                }
+                item(key = task.id) {
+                    TaskRow(
+                        task = task,
+                        inTrash = state.filter.filter == TaskFilter.TRASH,
+                        tags = state.tags,
+                        selected = task.id == selectedTaskId,
+                        onToggleComplete = { onToggleComplete(task) },
+                        onToggleImportant = { onToggleImportant(task) },
+                        onDelete = { onDelete(task) },
+                        onRestore = { onRestore(task) },
+                        onPermanentDelete = { onPermanentDelete(task) },
+                        onClick = {
+                            if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
+                        },
+                    )
+                }
             }
         }
     }
 }
 
+/** 列表分组头（已完成收纳；宽屏「我的一天」面板复用） */
+@Composable
+internal fun GroupHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp, bottom = 2.dp),
+    )
+}
+
+/**
+ * 任务行。移动端交互（对齐 docs/prototype/android 原型）：
+ * - 左右滑动（SwipeToDismissBox）：右滑完成（回收站内为恢复），左滑删除（回收站内为彻底删除）；
+ *   滑动露出方向色块与图标，过阈值执行后行自行消失（列表过滤）或保持（完成/恢复）。
+ * - 完成切换带触觉反馈；选中态 / 勾选态有过渡动画；触控目标 ≥ 44dp。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TaskRow(
     task: TaskEntity,
     inTrash: Boolean,
+    tags: List<TagEntity> = emptyList(),
     selected: Boolean = false,
     onToggleComplete: () -> Unit,
     onToggleImportant: () -> Unit,
+    onDelete: () -> Unit,
     onRestore: () -> Unit,
     onPermanentDelete: () -> Unit,
     onClick: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                             else MaterialTheme.colorScheme.surface,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = if (selected) androidx.compose.foundation.BorderStroke(
-            1.5.dp,
-            MaterialTheme.colorScheme.primary,
-        ) else null,
+    val haptics = LocalHapticFeedback.current
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                // 右滑：完成 / 恢复（列表随之刷新，行回到原位由过滤逻辑决定）
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (inTrash) onRestore() else onToggleComplete()
+                    false
+                }
+                // 左滑：删除 / 彻底删除
+                SwipeToDismissBoxValue.EndToStart -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (inTrash) onPermanentDelete() else onDelete()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = Modifier.fillMaxWidth(),
+        // 抽屉打开等场景禁用手势的意义不大，两个方向都启用
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            SwipeBackground(
+                direction = dismissState.dismissDirection,
+                inTrash = inTrash,
+            )
+        },
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        val containerColor by animateColorAsState(
+            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                          else MaterialTheme.colorScheme.surface,
+            label = "taskRowContainer",
+        )
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = containerColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            border = if (selected) androidx.compose.foundation.BorderStroke(
+                1.5.dp,
+                MaterialTheme.colorScheme.primary,
+            ) else null,
         ) {
-            if (inTrash) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(20.dp),
-                )
-            } else {
-                IconButton(onClick = onToggleComplete, modifier = Modifier.size(30.dp)) {
-                    if (task.completed) {
-                        Icon(
-                            Icons.Outlined.CheckCircle,
-                            contentDescription = "已完成",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (inTrash) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .size(24.dp),
+                    )
+                } else {
+                    // 触控目标 44dp（图标 24dp），完成时触觉反馈 + 图标缩放动画
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleComplete()
+                        },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        val scale by animateFloatAsState(
+                            targetValue = if (task.completed) 1f else 0.92f,
+                            label = "checkScale",
                         )
-                    } else {
                         Icon(
-                            Icons.Outlined.Circle,
-                            contentDescription = "未完成",
+                            imageVector = if (task.completed) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
+                            contentDescription = if (task.completed) "已完成" else "未完成",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier
+                                .size((24 * scale).dp),
                         )
                     }
                 }
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (task.completed) TextDecoration.LineThrough else null,
-                    color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onSurface,
-                )
-                val chips = buildTaskChips(task)
-                if (chips.isNotEmpty()) {
-                    Spacer(Modifier.height(3.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        chips.forEach { (text, color) ->
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = color,
-                            )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textDecoration = if (task.completed) TextDecoration.LineThrough else null,
+                        color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurface,
+                    )
+                    val chips = buildTaskChips(task, tags)
+                    if (chips.isNotEmpty()) {
+                        Spacer(Modifier.height(3.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            chips.forEach { (text, color) ->
+                                Text(
+                                    text = text,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = color,
+                                )
+                            }
                         }
                     }
                 }
-            }
-            if (inTrash) {
-                TextButton(onClick = onRestore) { Text("恢复") }
-                TextButton(onClick = onPermanentDelete) {
-                    Text("彻底删除", color = MaterialTheme.colorScheme.error)
+                if (inTrash) {
+                    TextButton(onClick = onRestore) { Text("恢复") }
+                    TextButton(onClick = onPermanentDelete) {
+                        Text("彻底删除", color = MaterialTheme.colorScheme.error)
+                    }
+                } else if (task.important) {
+                    Text("★", color = MaterialTheme.colorScheme.secondary)
                 }
-            } else if (task.important) {
-                Text("★", color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+    }
+}
+
+/** 滑动露出的操作背景：右滑完成=主色（回收站为恢复）、左滑删除=error 色 */
+@Composable
+private fun SwipeBackground(
+    direction: SwipeToDismissBoxValue,
+    inTrash: Boolean,
+) {
+    val startToEnd = direction == SwipeToDismissBoxValue.StartToEnd
+    val endToStart = direction == SwipeToDismissBoxValue.EndToStart
+    val color = when {
+        startToEnd -> if (inTrash) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+        endToStart -> MaterialTheme.colorScheme.error
+        else -> Color.Transparent
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(color, MaterialTheme.shapes.medium)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (startToEnd) Arrangement.Start else Arrangement.End,
+    ) {
+        if (startToEnd || endToStart) {
+            Icon(
+                imageVector = if (startToEnd) {
+                    if (inTrash) Icons.Filled.Sync else Icons.Outlined.CheckCircle
+                } else {
+                    Icons.Filled.Delete
+                },
+                contentDescription = if (startToEnd) {
+                    if (inTrash) "恢复" else "完成"
+                } else if (inTrash) "彻底删除" else "删除",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 底部快速输入栏（移动端快速捕获，对齐原型）：回车 / 点发送即建（智能语法解析）。
+ * 完整字段（清单 / 标签 / 日期 / 提醒）仍走 FAB 唤起的「添加任务」弹窗。
+ */
+@Composable
+private fun QuickAddBar(
+    onCreate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var text by remember { mutableStateOf("") }
+    val submit = {
+        if (text.isNotBlank()) {
+            onCreate(text)
+            text = ""
+        }
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = {
+                    Text(
+                        "添加任务，如：明天3点 #工作",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                singleLine = true,
+                shape = CircleShape,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(
+                onClick = { submit() },
+                enabled = text.isNotBlank(),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "添加")
             }
         }
     }
 }
 
 @Composable
-private fun buildTaskChips(task: TaskEntity): List<Pair<String, Color>> {
+private fun buildTaskChips(task: TaskEntity, tags: List<TagEntity> = emptyList()): List<Pair<String, Color>> {
     val chips = mutableListOf<Pair<String, Color>>()
     val today = DateUtils.today()
     if (!task.myDayDate.isNullOrBlank() && task.myDayDate!! <= today) {
@@ -1006,6 +1382,12 @@ private fun buildTaskChips(task: TaskEntity): List<Pair<String, Color>> {
     if (task.repeatType != "NONE") {
         chips += "🔁" to MaterialTheme.colorScheme.onSurfaceVariant
     }
+    task.tagIds.forEach { gid ->
+        val tag = tags.firstOrNull { it.id == gid }
+        if (tag != null) {
+            chips += "# ${tag.name}" to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
     return chips
 }
 
@@ -1022,15 +1404,18 @@ data class TaskPrefill(
 private fun AddTaskDialog(
     initialListId: String?,
     lists: List<ListEntity>,
+    tags: List<TagEntity>,
+    initialTagIds: List<String>,
     prefill: TaskPrefill?,
-    smartCreate: (String, String?) -> Unit,
-    plainCreate: (String, String?, String?, String?, String?) -> Unit,
+    smartCreate: (String, String?, List<String>) -> Unit,
+    plainCreate: (String, String?, String?, String?, String?, List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
     var listId by remember { mutableStateOf(initialListId) }
+    var tagIds by remember { mutableStateOf(initialTagIds) }
     val hasSyntax = remember(input) {
-        Regex("[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|\\d+\\s*[点:：]")
+        Regex("[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|@|\\d+\\s*[点:：]")
             .containsMatchIn(input)
     }
     AlertDialog(
@@ -1042,7 +1427,7 @@ private fun AddTaskDialog(
                     value = input,
                     onValueChange = { input = it },
                     label = { Text("任务标题") },
-                    placeholder = { Text("如：明天下午3点开会 #工作 !") },
+                    placeholder = { Text("如：明天下午3点开会 #工作 @项目排期 !") },
                     singleLine = false,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
@@ -1050,7 +1435,7 @@ private fun AddTaskDialog(
                 if (hasSyntax) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "✨ 检测到智能语法，将自动识别日期/提醒/重复/清单/星标",
+                        "✨ 检测到智能语法，将自动识别日期/提醒/重复/标签（#标签）/清单（@清单）/星标",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1082,6 +1467,40 @@ private fun AddTaskDialog(
                         }
                     }
                 }
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("标签", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Column {
+                        tags.forEach { tag ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        tagIds = if (tagIds.contains(tag.id)) {
+                                            tagIds - tag.id
+                                        } else {
+                                            tagIds + tag.id
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                Checkbox(
+                                    checked = tagIds.contains(tag.id),
+                                    onCheckedChange = {
+                                        tagIds = if (tagIds.contains(tag.id)) {
+                                            tagIds - tag.id
+                                        } else {
+                                            tagIds + tag.id
+                                        }
+                                    },
+                                )
+                                Text("# ${tag.name}")
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1089,9 +1508,11 @@ private fun AddTaskDialog(
                 onClick = {
                     if (input.isNotBlank()) {
                         if (hasSyntax) {
-                            smartCreate(input, listId)
+                            smartCreate(input, listId, tagIds)
                         } else {
-                            plainCreate(input.trim(), listId, prefill?.date, prefill?.time, prefill?.endTime)
+                            plainCreate(
+                                input.trim(), listId, prefill?.date, prefill?.time, prefill?.endTime, tagIds,
+                            )
                         }
                     }
                     onDismiss()

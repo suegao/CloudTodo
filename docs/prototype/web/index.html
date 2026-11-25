@@ -61,6 +61,7 @@
     <symbol id="i-move" viewBox="0 0 24 24"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></symbol>
     <symbol id="i-more-horizontal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/><circle cx="5" cy="12" r="1.4"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/></symbol>
   </svg>
 
   <!-- ======== 原型辅助工具栏（仅原型预览用，非真实 UI） ======== -->
@@ -139,7 +140,7 @@
         <div class="landing-card">
           <span class="landing-card-icon"><svg class="ic ic-lg"><use href="#i-zap"></use></svg></span>
           <h3>快速添加</h3>
-          <p>「明天下午3点开会 #清单名 ! 每周三」一步智能解析</p>
+          <p>「明天下午3点开会 #标签 @清单 ! 每周三」一步智能解析</p>
         </div>
         <div class="landing-card">
           <span class="landing-card-icon"><svg class="ic ic-lg"><use href="#i-folder"></use></svg></span>
@@ -222,16 +223,31 @@
       </div>
       <!-- 任务视图 + 日历（由 app.js 渲染） -->
       <nav class="sidebar-nav" id="smart-nav"></nav>
-      <!-- 清单分组 -->
-      <div class="sidebar-section">
+      <!-- 清单分组（可滚动） -->
+      <div class="sidebar-scroll">
+        <div class="sidebar-section">
+          <div class="sidebar-section-title">
+            <span>清单</span>
+            <span class="sidebar-section-actions">
+              <button id="btn-new-folder" class="icon-btn" title="新建分组"><svg class="ic ic-sm"><use href="#i-folder-plus"></use></svg></button>
+              <button id="btn-new-list" class="icon-btn" title="新建清单"><svg class="ic ic-sm"><use href="#i-plus"></use></svg></button>
+            </span>
+          </div>
+          <nav class="sidebar-nav" id="folder-nav"></nav>
+        </div>
+      </div>
+      <!-- 标签分区（参考微软 To Do：折叠箭头 + 标题 + 铅笔管理；常驻可见） -->
+      <div class="sidebar-section sidebar-section-tags" id="tag-section">
         <div class="sidebar-section-title">
-          <span>清单</span>
+          <button class="section-toggle" id="tag-section-toggle" type="button" title="折叠/展开标签">
+            <svg class="ic ic-sm"><use href="#i-chevron-down"></use></svg>
+          </button>
+          <span>标签</span>
           <span class="sidebar-section-actions">
-            <button id="btn-new-folder" class="icon-btn" title="新建分组"><svg class="ic ic-sm"><use href="#i-folder-plus"></use></svg></button>
-            <button id="btn-new-list" class="icon-btn" title="新建清单"><svg class="ic ic-sm"><use href="#i-plus"></use></svg></button>
+            <button id="btn-manage-tags" class="icon-btn" title="管理标签"><svg class="ic ic-sm"><use href="#i-pencil"></use></svg></button>
           </span>
         </div>
-        <nav class="sidebar-nav" id="folder-nav"></nav>
+        <nav class="sidebar-nav" id="tag-nav"></nav>
       </div>
       <!-- 已完成 / 回收站（贴近用户区） -->
       <nav class="sidebar-nav sidebar-nav-bottom" id="smart-nav-bottom"></nav>
@@ -282,7 +298,7 @@
       <div class="quick-add">
         <div class="quick-add-box">
           <span class="quick-add-icon"><svg class="ic"><use href="#i-plus"></use></svg></span>
-          <input id="quick-add-input" type="text" placeholder="添加任务，支持：明天下午3点开会 #清单名 ! 每周三">
+          <input id="quick-add-input" type="text" placeholder="添加任务，支持：明天下午3点开会 #标签 @清单 ! 每周三">
           <button id="btn-quick-detail" class="btn btn-text quick-detail-btn" type="button" title="带参数详细创建">
             <svg class="ic ic-sm"><use href="#i-sliders"></use></svg>详细
           </button>
@@ -341,6 +357,15 @@
               <option value="YEARLY">每年</option>
             </select>
           </label>
+          <div class="detail-field detail-field-wide">
+            <span>标签</span>
+            <div class="tag-field">
+              <div id="detail-tags" class="tag-chips"></div>
+              <button id="detail-tag-add" class="tag-add-btn" type="button" title="添加标签">
+                <svg class="ic ic-sm"><use href="#i-plus"></use></svg>添加标签
+              </button>
+            </div>
+          </div>
         </div>
         <div class="detail-block">
           <div class="detail-block-title"><svg class="ic ic-sm"><use href="#i-file-text"></use></svg>备注</div>
@@ -419,6 +444,13 @@
           <label class="check-line"><input type="checkbox" id="create-important"><span><svg class="ic ic-sm"><use href="#i-star"></use></svg> 重要</span></label>
           <label class="check-line"><input type="checkbox" id="create-myday"><span><svg class="ic ic-sm"><use href="#i-sun"></use></svg> 加入我的一天</span></label>
         </div>
+        <div class="field-block">
+          <span class="field-label"><svg class="ic ic-sm"><use href="#i-hash"></use></svg> 标签（可选）</span>
+          <div id="create-tags" class="tag-chips"></div>
+          <button id="create-tag-add" class="tag-add-btn" type="button" title="添加标签">
+            <svg class="ic ic-sm"><use href="#i-plus"></use></svg>添加标签
+          </button>
+        </div>
         <label class="field-block">
           <span class="field-label">备注</span>
           <textarea id="create-notes" class="text-input" rows="3" placeholder="补充说明（可选）"></textarea>
@@ -485,6 +517,41 @@
         <button id="folder-cancel" class="btn btn-outline" type="button">取消</button>
         <button id="folder-confirm" class="btn btn-primary" type="button">创建</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== 标签管理弹窗（新建 / 重命名 / 删除） ==================== -->
+  <div id="tag-modal" class="modal-mask hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span class="modal-title">管理标签</span>
+        <button id="tag-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
+      </div>
+      <div class="modal-body">
+        <div id="tag-manage-list" class="tag-manage-list"></div>
+        <div class="field-block">
+          <span class="field-label">新建标签</span>
+          <div class="tag-manage-add">
+            <input id="tag-new-name" class="text-input" type="text" maxlength="64" placeholder="如：工作 / 紧急">
+            <button id="tag-new-confirm" class="btn btn-primary" type="button">创建</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="tag-modal-done" class="btn btn-primary" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 标签选择浮层（勾选已有标签 / 新建） ==================== -->
+  <div id="tag-picker" class="tag-picker hidden">
+    <div class="tag-picker-head">
+      <span>选择标签</span>
+      <button id="tag-picker-close" class="icon-btn icon-btn-sm" type="button" title="关闭"><svg class="ic ic-sm"><use href="#i-x"></use></svg></button>
+    </div>
+    <div id="tag-picker-list" class="tag-picker-list"></div>
+    <div class="tag-picker-add">
+      <input id="tag-picker-new" class="text-input" type="text" maxlength="64" placeholder="新建标签，回车确认">
     </div>
   </div>
 

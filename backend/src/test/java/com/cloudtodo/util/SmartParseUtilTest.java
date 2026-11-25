@@ -4,6 +4,7 @@ import com.cloudtodo.entity.RepeatType;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -24,6 +25,7 @@ class SmartParseUtilTest {
         assertFalse(p.important());
         assertEquals("NONE", p.repeatType());
         assertNull(p.listName());
+        assertTrue(p.tagNames().isEmpty());
         assertFalse(p.myDay());
     }
 
@@ -34,8 +36,28 @@ class SmartParseUtilTest {
         assertEquals("15:00", p.dueTime());
         assertNull(p.reminderAt());
         assertTrue(p.important());
-        assertEquals("工作", p.listName());
+        // # 现在表示标签
+        assertNull(p.listName());
+        assertEquals(List.of("工作"), p.tagNames());
         assertEquals("开会", p.title());
+    }
+
+    @Test
+    void listUsesAtSign() {
+        // @清单名 → 清单
+        SmartParseUtil.ParsedTask p = SmartParseUtil.parse("开会 @项目排期", TODAY);
+        assertEquals("项目排期", p.listName());
+        assertTrue(p.tagNames().isEmpty());
+        assertEquals("开会", p.title());
+    }
+
+    @Test
+    void multipleTagsAreParsed() {
+        // # 标签可出现多次
+        SmartParseUtil.ParsedTask p = SmartParseUtil.parse("评审 #工作 #紧急 @项目排期", TODAY);
+        assertEquals(List.of("工作", "紧急"), p.tagNames());
+        assertEquals("项目排期", p.listName());
+        assertEquals("评审", p.title());
     }
 
     @Test
@@ -122,9 +144,10 @@ class SmartParseUtilTest {
 
     @Test
     void combinedEverything() {
-        SmartParseUtil.ParsedTask p = SmartParseUtil.parse("每周三下午2点团队周会 #工作 ! 我的一天", TODAY);
+        SmartParseUtil.ParsedTask p = SmartParseUtil.parse("每周三下午2点团队周会 #工作 @项目排期 ! 我的一天", TODAY);
         assertEquals(RepeatType.WEEKLY.name(), p.repeatType());
-        assertEquals("工作", p.listName());
+        assertEquals("项目排期", p.listName());
+        assertEquals(List.of("工作"), p.tagNames());
         assertTrue(p.important());
         assertTrue(p.myDay());
         assertNotNull(p.dueDate());

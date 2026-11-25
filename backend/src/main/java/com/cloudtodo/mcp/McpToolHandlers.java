@@ -139,7 +139,7 @@ public class McpToolHandlers {
             case "list_lists" -> listService.listForCurrentUser();
             case "create_list" -> createList(a);
             case "list_tasks" -> taskService.listByView(
-                    text(a, "view"), text(a, "listId"), text(a, "q"), null, text(a, "sort"),
+                    text(a, "view"), text(a, "listId"), null, text(a, "q"), null, text(a, "sort"),
                     text(a, "from"), text(a, "to"));
             case "get_task" -> taskService.get(requireText(a, "id", "缺少必填参数 id（任务 id 不能为空）"));
             case "create_task" -> createTask(a);
@@ -181,6 +181,7 @@ public class McpToolHandlers {
                 text(args, "repeatType"),
                 intValue(args, "repeatInterval"),
                 doubleValue(args, "sortOrder"),
+                null,
                 parseSteps(args.path("steps"))));
     }
 

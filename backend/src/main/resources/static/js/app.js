@@ -13,10 +13,11 @@ const state = {
   user: null,
   lists: new Map(),       // id -> list
   folders: new Map(),     // id -> folder
+  tags: new Map(),        // id -> tag
   tasks: new Map(),       // id -> task
   steps: new Map(),       // id -> step
   attachments: new Map(), // id -> attachment
-  view: 'myday',          // myday | important | planned | calendar | all | completed | trash | list:<id> | search:<kw>
+  view: 'myday',          // myday | important | planned | calendar | all | completed | trash | list:<id> | tag:<id> | search:<kw>
   searchKeyword: '',
   searchCompleted: '',    // '' | 'false' | 'true'
   selectedTaskId: null,
@@ -39,6 +40,8 @@ const els = {
   searchInput: $('search-input'),
   smartNav: $('smart-nav'), smartNavBottom: $('smart-nav-bottom'), folderNav: $('folder-nav'),
   btnNewList: $('btn-new-list'), btnNewFolder: $('btn-new-folder'),
+  tagNav: $('tag-nav'), tagSection: $('tag-section'), tagSectionToggle: $('tag-section-toggle'),
+  btnManageTags: $('btn-manage-tags'),
   syncDot: $('sync-dot'), syncText: $('sync-text'), btnSync: $('btn-sync'),
   userName: $('user-name'), userAvatar: $('user-avatar'), btnSettings: $('btn-settings'),
   btnLogout: $('btn-logout'),
@@ -65,6 +68,7 @@ const els = {
   detailNotes: $('detail-notes'), detailSteps: $('detail-steps'), stepInput: $('step-input'),
   detailAttachments: $('detail-attachments'), fileInput: $('file-input'),
   detailDelete: $('detail-delete'), detailMeta: $('detail-meta'),
+  detailTags: $('detail-tags'), detailTagAdd: $('detail-tag-add'),
   createModal: $('create-modal'), createModalClose: $('create-modal-close'),
   createTitle: $('create-title'), createList: $('create-list'), createDue: $('create-due'),
   createDueTime: $('create-duetime'), createDueTimeEnd: $('create-duetime-end'),
@@ -72,12 +76,17 @@ const els = {
   createImportant: $('create-important'), createMyday: $('create-myday'),
   createNotes: $('create-notes'), createCancel: $('create-cancel'), createConfirm: $('create-confirm'),
   createSteps: $('create-steps'), createStepInput: $('create-step-input'),
+  createTags: $('create-tags'), createTagAdd: $('create-tag-add'),
   listModal: $('list-modal'), listModalTitle: $('list-modal-title'), listModalClose: $('list-modal-close'),
   listEditName: $('list-edit-name'), listEditFolder: $('list-edit-folder'),
   emojiPicker: $('emoji-picker'), colorPicker: $('color-picker'),
   listEditCancel: $('list-edit-cancel'), listEditConfirm: $('list-edit-confirm'),
   folderModal: $('folder-modal'), folderModalTitle: $('folder-modal-title'), folderModalClose: $('folder-modal-close'),
   folderName: $('folder-name'), folderCancel: $('folder-cancel'), folderConfirm: $('folder-confirm'),
+  tagModal: $('tag-modal'), tagModalClose: $('tag-modal-close'), tagModalDone: $('tag-modal-done'),
+  tagManageList: $('tag-manage-list'), tagNewName: $('tag-new-name'), tagNewConfirm: $('tag-new-confirm'),
+  tagPicker: $('tag-picker'), tagPickerClose: $('tag-picker-close'),
+  tagPickerList: $('tag-picker-list'), tagPickerNew: $('tag-picker-new'),
   settingsModal: $('settings-modal'), settingsModalClose: $('settings-modal-close'),
   apikeyCreatedBox: $('apikey-created-box'), apikeyCreatedName: $('apikey-created-name'),
   apikeyCreatedValue: $('apikey-created-value'), btnCopyKey: $('btn-copy-key'),
@@ -93,6 +102,7 @@ let listEditIcon = '';
 let listEditColor = '';
 let dragTaskId = null;        // 拖拽中的任务 id
 let createSteps = [];         // 创建弹窗中的草稿步骤（回车添加，确认时随任务创建）
+let createTags = [];          // 创建弹窗中的草稿标签 id（确认时随任务创建）
 let calAnchor = null;         // 日历锚点日期 YYYY-MM-DD（null = 首次进入取今天），月/周视图共用
 let calView = 'month';        // 日历视图：'month' | 'week'
 let weekSel = null;           // 周视图拖选状态 { date, anchor, cur }
@@ -215,6 +225,10 @@ function upsert(map, item) {
 function applySync(data) {
   (data.lists || []).forEach((l) => upsert(state.lists, l));
   (data.folders || []).forEach((f) => upsert(state.folders, f));
+  (data.tags || []).forEach((g) => {
+    if (g.deleted) state.tags.delete(g.id);
+    else upsert(state.tags, g);
+  });
   (data.tasks || []).forEach((t) => {
     upsert(state.tasks, t);
     (t.steps || []).forEach((s) => {
@@ -283,6 +297,9 @@ function tasksOfView() {
   } else if (view.startsWith('list:')) {
     const id = view.slice(5);
     tasks = liveTasks().filter((t) => t.listId === id && !t.completed);
+  } else if (view.startsWith('tag:')) {
+    const id = view.slice(4);
+    tasks = liveTasks().filter((t) => !t.completed && (t.tagIds || []).includes(id));
   } else if (view.startsWith('search:')) {
     const kw = state.searchKeyword.toLowerCase();
     tasks = liveTasks().filter((t) => (t.title || '').toLowerCase().includes(kw));
@@ -429,6 +446,18 @@ function renderSidebar() {
       group.classList.toggle('collapsed');
     }));
 
+  // 标签分区：# 字形 + 名称 + 未完成任务数（与清单计数同口径）
+  const tags = [...state.tags.values()].filter((g) => !g.deleted);
+  els.tagNav.innerHTML = tags.map((g) => {
+    const n = liveTasks().filter((t) => !t.completed && (t.tagIds || []).includes(g.id)).length;
+    return `<button class="nav-item tag-nav-item ${state.view === 'tag:' + g.id ? 'active' : ''}" data-view="tag:${g.id}">
+      <span class="nav-icon">${ic('hash')}</span><span class="tag-nav-name">${escapeHtml(g.name)}</span>
+      ${n ? `<span class="nav-count">${n}</span>` : ''}
+    </button>`;
+  }).join('') || '<div class="sidebar-empty">暂无标签，点击铅笔新建</div>';
+  els.tagNav.querySelectorAll('[data-view]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); state.view = b.dataset.view; renderAll(); }));
+
   // 侧边栏用户行仅显示姓名；邮箱等完整信息在设置弹窗「用户信息」面板
   els.userName.textContent = state.user ? state.user.displayName : '';
   els.userAvatar.textContent = state.user
@@ -446,6 +475,10 @@ function viewTitleText() {
   if (state.view.startsWith('list:')) {
     const l = state.lists.get(state.view.slice(5));
     return l ? `${l.icon || '📄'} ${l.name}` : '清单';
+  }
+  if (state.view.startsWith('tag:')) {
+    const g = state.tags.get(state.view.slice(4));
+    return g ? `# ${g.name}` : '标签';
   }
   if (state.view.startsWith('search:')) {
     return `搜索: ${state.searchKeyword}`;
@@ -520,7 +553,9 @@ function renderMain() {
       trash: ['trash', '回收站是空的', '删除的任务会先进入回收站，可恢复或彻底删除'],
       all: ['inbox', '还没有任务', '在上方输入框添加第一个任务吧'],
     };
-    const tip = tips[state.view] || ['folder', '这个清单还是空的', '在上方输入框添加任务'];
+    const tip = tips[state.view] || (state.view.startsWith('tag:')
+      ? ['hash', '这个标签还没有任务', '在上方输入框添加任务，或在详情面板给任务打标签']
+      : ['folder', '这个清单还是空的', '在上方输入框添加任务']);
     html += `<div class="empty-tip">${ic(tip[0], 'ic-xl')}<div>${tip[1]}</div><div class="empty-tip-sub">${tip[2]}</div></div>`;
     els.taskList.innerHTML = html;
     bindTaskListEvents();
@@ -538,6 +573,10 @@ function renderMain() {
     if (t.repeatType && t.repeatType !== 'NONE') chips.push(`<span class="task-chip">${ic('repeat', 'ic-sm')}重复</span>`);
     if (steps.length) chips.push(`<span class="task-chip steps">${ic('list-checks', 'ic-sm')}${doneSteps}/${steps.length}</span>`);
     if (atts.length) chips.push(`<span class="task-chip steps">${ic('paperclip', 'ic-sm')}${atts.length}</span>`);
+    (t.tagIds || []).forEach((gid) => {
+      const g = state.tags.get(gid);
+      if (g && !g.deleted) chips.push(`<span class="task-chip tag">${ic('hash', 'ic-hash')}${escapeHtml(g.name)}</span>`);
+    });
     if (t.deleted) chips.push('<span class="task-chip deleted-chip">已删除</span>');
     const draggable = (state.view !== 'trash' && state.view !== 'completed') ? 'draggable="true"' : '';
     return `<div class="task-item ${t.completed ? 'completed' : ''} ${state.selectedTaskId === t.id ? 'selected' : ''}" data-id="${t.id}" ${draggable}>
@@ -1003,6 +1042,8 @@ function renderDetail() {
     el.querySelector('[data-act="del"]').addEventListener('click', () => deleteAttachment(id));
   });
 
+  renderDetailTags(t);
+
   els.detailMeta.innerHTML = `创建 ${fmtLocalDate(t.createdAt)}<br>更新 ${fmtLocalDateTime(t.updatedAt)}`;
 }
 
@@ -1022,6 +1063,7 @@ function taskRequestFrom(t, overrides = {}) {
     repeatType: t.repeatType || 'NONE',
     repeatInterval: t.repeatInterval || 1,
     sortOrder: t.sortOrder != null ? t.sortOrder : null,
+    tagIds: t.tagIds || [],
     steps: null,
   }, overrides);
 }
@@ -1046,9 +1088,17 @@ async function createTaskSmart(rawText) {
       if (match) listId = match.id;
       else toast(`未找到清单“${parsed.listName}”，任务将归入未归类`, 'error');
     }
+    // 解析标签名 → id（当前标签视图预填 + 语法解析的标签合并去重）
+    const tagIds = state.view.startsWith('tag:') ? [state.view.slice(4)] : [];
+    for (const name of (parsed.tagNames || [])) {
+      let g = [...state.tags.values()].find((x) => !x.deleted && x.name === name);
+      if (!g) g = await createTag(name);
+      if (g && !tagIds.includes(g.id)) tagIds.push(g.id);
+    }
     const body = {
       title: parsed.title || text,
       listId,
+      tagIds,
       dueDate: parsed.dueDate,
       dueTime: parsed.dueTime,
       reminderAt: parsed.reminderAt,
@@ -1072,6 +1122,7 @@ async function createTaskSmart(rawText) {
     if (parsed.repeatType && parsed.repeatType !== 'NONE') parts.push(`🔁 ${parsed.repeatType}`);
     if (parsed.myDay) parts.push('☀ 我的一天');
     if (parsed.listName) parts.push(`📂 ${parsed.listName}`);
+    if ((parsed.tagNames || []).length) parts.push('🏷 ' + parsed.tagNames.map((n) => '#' + n).join(' '));
     if (parts.length) toast('已识别: ' + parts.join(' · '), 'success');
     return created;
   } catch (e) { toast(e.message, 'error'); return null; }
@@ -1284,6 +1335,209 @@ async function deleteFolder(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+/* ---------------- 标签 ---------------- */
+
+/** 任务的标签 chips（详情面板 / 新建任务弹窗共用） */
+function tagChipsHtml(tagIds) {
+  const ids = tagIds || [];
+  if (!ids.length) return '';
+  return ids.map((gid) => {
+    const g = state.tags.get(gid);
+    if (!g || g.deleted) return '';
+    return `<span class="tag-chip" data-tag="${g.id}">${ic('hash', 'ic-hash')}${escapeHtml(g.name)}
+      <button class="tag-chip-remove" data-tag-remove="${g.id}" title="移除标签">${ic('x', 'ic-sm')}</button>
+    </span>`;
+  }).join('');
+}
+
+/** 渲染详情面板的标签行 */
+function renderDetailTags(t) {
+  els.detailTags.innerHTML = tagChipsHtml(t.tagIds) || '<span class="sidebar-empty">暂无标签</span>';
+  els.detailTags.querySelectorAll('[data-tag-remove]').forEach((b) =>
+    b.addEventListener('click', () => removeTagFromTask(t.id, b.dataset.tagRemove)));
+}
+
+/** 打开标签选择浮层（作用于当前选中任务，或新建任务弹窗的草稿标签） */
+let tagPickerTarget = null;   // { taskId } 或 { draft: true }（对应全局 createTags）
+function openTagPicker(target) {
+  tagPickerTarget = target;
+  const selected = target.taskId
+    ? ((state.tasks.get(target.taskId) || {}).tagIds || [])
+    : createTags;
+  const tags = [...state.tags.values()].filter((g) => !g.deleted);
+  els.tagPickerList.innerHTML = tags.map((g) => `
+    <button class="tag-picker-item ${selected.includes(g.id) ? 'on' : ''}" data-pick="${g.id}" type="button">
+      <span class="tag-picker-box"></span><span>${escapeHtml(g.name)}</span>
+    </button>`).join('') || '<div class="tag-picker-empty">还没有标签，先在下方新建</div>';
+  els.tagPickerList.querySelectorAll('[data-pick]').forEach((b) =>
+    b.addEventListener('click', () => toggleTagInPicker(b.dataset.pick)));
+  els.tagPickerNew.value = '';
+  // 定位到触发按钮下方
+  const anchor = target.taskId ? els.detailTagAdd : els.createTagAdd;
+  const r = anchor.getBoundingClientRect();
+  els.tagPicker.classList.remove('hidden');
+  const pr = els.tagPicker.getBoundingClientRect();
+  const left = Math.min(Math.max(8, r.left), window.innerWidth - pr.width - 8);
+  let top = r.bottom + 6;
+  if (top + pr.height > window.innerHeight - 8) top = Math.max(8, r.top - pr.height - 6);
+  els.tagPicker.style.left = left + 'px';
+  els.tagPicker.style.top = top + 'px';
+}
+
+function closeTagPicker() {
+  els.tagPicker.classList.add('hidden');
+  tagPickerTarget = null;
+}
+
+/** 浮层内勾选/取消勾选标签（任务侧即时写回服务端） */
+async function toggleTagInPicker(tagId) {
+  if (!tagPickerTarget) return;
+  if (tagPickerTarget.taskId) {
+    const t = state.tasks.get(tagPickerTarget.taskId);
+    if (!t) return;
+    const cur = (t.tagIds || []).slice();
+    const i = cur.indexOf(tagId);
+    if (i >= 0) cur.splice(i, 1);
+    else cur.push(tagId);
+    await saveTaskField(t.id, { tagIds: cur });
+  } else {
+    const i = createTags.indexOf(tagId);
+    if (i >= 0) createTags.splice(i, 1);
+    else createTags.push(tagId);
+    renderCreateTags();
+  }
+  const box = els.tagPickerList.querySelector(`[data-pick="${tagId}"]`);
+  if (box) box.classList.toggle('on');
+}
+
+/** 浮层内新建标签并立即勾选 */
+async function createTagFromPicker() {
+  const name = (els.tagPickerNew.value || '').trim();
+  if (!name) return;
+  const g = await createTag(name);
+  if (!g) return;
+  els.tagPickerNew.value = '';
+  if (tagPickerTarget) {
+    if (tagPickerTarget.taskId) {
+      const t = state.tasks.get(tagPickerTarget.taskId);
+      if (t) {
+        await saveTaskField(t.id, { tagIds: (t.tagIds || []).concat([g.id]) });
+      }
+    } else {
+      createTags.push(g.id);
+      renderCreateTags();
+    }
+  }
+  renderAll();
+  openTagPicker(tagPickerTarget);
+}
+
+/** 从任务上移除标签 */
+async function removeTagFromTask(taskId, tagId) {
+  const t = state.tasks.get(taskId);
+  if (!t) return;
+  await saveTaskField(taskId, { tagIds: (t.tagIds || []).filter((x) => x !== tagId) });
+}
+
+/** 新建标签（同名返回 null 并提示，与服务端唯一约束一致） */
+async function createTag(name) {
+  name = (name || '').trim();
+  if (!name) return null;
+  const dup = [...state.tags.values()].find((g) => !g.deleted && g.name === name);
+  if (dup) { toast(`标签“${name}”已存在`, 'error'); return null; }
+  try {
+    const g = await api('/api/tags', { method: 'POST', body: JSON.stringify({ name }) });
+    await syncNow();
+    toast(`标签「${name}」已创建`, 'success');
+    return g;
+  } catch (e) { toast(e.message, 'error'); return null; }
+}
+
+/** 重命名标签 */
+async function renameTag(id, name) {
+  name = (name || '').trim();
+  if (!name) return;
+  try {
+    await api('/api/tags/' + id, { method: 'PUT', body: JSON.stringify({ name }) });
+    await syncNow();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/** 删除标签（软删除：任务上的引用保留，UI 隐藏该标签） */
+async function deleteTag(id) {
+  const g = state.tags.get(id);
+  if (!g) return;
+  if (!confirm(`确定删除标签“${g.name}”吗？任务上的该标签引用会保留但不再显示。`)) return;
+  try {
+    await api('/api/tags/' + id, { method: 'DELETE' });
+    if (state.view === 'tag:' + id) state.view = 'all';
+    await syncNow();
+    toast(`标签「${g.name}」已删除`);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/** 管理标签弹窗 */
+function openTagModal() {
+  renderTagManageList();
+  els.tagNewName.value = '';
+  els.tagModal.classList.remove('hidden');
+}
+
+function closeTagModal() {
+  els.tagModal.classList.add('hidden');
+}
+
+function renderTagManageList() {
+  const tags = [...state.tags.values()].filter((g) => !g.deleted);
+  els.tagManageList.innerHTML = tags.map((g) => {
+    const n = liveTasks().filter((t) => (t.tagIds || []).includes(g.id)).length;
+    return `<div class="tag-manage-row" data-row="${g.id}">
+      <span class="nav-icon">${ic('hash')}</span>
+      <span class="tag-manage-name" data-name="${g.id}">${escapeHtml(g.name)}</span>
+      <span class="tag-manage-count">${n} 个任务</span>
+      <button class="icon-btn icon-btn-sm" data-tag-rename="${g.id}" title="重命名">${ic('pencil', 'ic-sm')}</button>
+      <button class="icon-btn icon-btn-sm" data-tag-delete="${g.id}" title="删除">${ic('x', 'ic-sm')}</button>
+    </div>`;
+  }).join('') || '<div class="sidebar-empty">还没有标签，在下方新建</div>';
+
+  els.tagManageList.querySelectorAll('[data-tag-rename]').forEach((b) =>
+    b.addEventListener('click', () => startRenameTag(b.dataset.tagRename)));
+  els.tagManageList.querySelectorAll('[data-tag-delete]').forEach((b) =>
+    b.addEventListener('click', () => deleteTag(b.dataset.tagDelete)));
+}
+
+/** 进入重命名态（行内输入框，回车保存 / Esc 取消） */
+function startRenameTag(id) {
+  const row = els.tagManageList.querySelector(`[data-row="${id}"]`);
+  const g = state.tags.get(id);
+  if (!row || !g) return;
+  const nameEl = row.querySelector(`[data-name="${id}"]`);
+  const input = document.createElement('input');
+  input.className = 'tag-manage-rename';
+  input.value = g.name;
+  input.maxLength = 64;
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+  const commit = async () => { await renameTag(id, input.value); renderTagManageList(); };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    if (e.key === 'Escape') { e.preventDefault(); renderTagManageList(); }
+  });
+  input.addEventListener('blur', commit);
+}
+
+/** 管理标签弹窗底部的新建 */
+async function confirmNewTag() {
+  const name = (els.tagNewName.value || '').trim();
+  if (!name) { els.tagNewName.focus(); return; }
+  const g = await createTag(name);
+  if (!g) return;
+  els.tagNewName.value = '';
+  renderTagManageList();
+  renderAll();
+}
+
 /* ---------------- 清单编辑弹窗 ---------------- */
 function openListModal(listId) {
   listEditId = listId || null;
@@ -1488,8 +1742,20 @@ function openCreateModal(dueDate, dueTime, dueEndTime) {
   createSteps = [];
   els.createStepInput.value = '';
   renderCreateSteps();
+  createTags = state.view.startsWith('tag:') ? [state.view.slice(4)] : [];
+  renderCreateTags();
   els.createModal.classList.remove('hidden');
   setTimeout(() => els.createTitle.focus(), 50);
+}
+
+/** 新建任务弹窗的草稿标签 chips */
+function renderCreateTags() {
+  els.createTags.innerHTML = tagChipsHtml(createTags) || '<span class="sidebar-empty">暂无标签</span>';
+  els.createTags.querySelectorAll('[data-tag-remove]').forEach((b) =>
+    b.addEventListener('click', () => {
+      createTags = createTags.filter((x) => x !== b.dataset.tagRemove);
+      renderCreateTags();
+    }));
 }
 
 /** 创建弹窗的草稿步骤列表（与详情面板步骤样式一致） */
@@ -1526,6 +1792,7 @@ async function confirmCreate() {
         important: els.createImportant.checked,
         myDayDate: els.createMyday.checked ? todayStr() : null,
         notes: els.createNotes.value || null,
+        tagIds: createTags.slice(),
       }),
     });
     // 草稿步骤随任务一起创建（与详情面板的步骤一致）
@@ -1533,6 +1800,7 @@ async function confirmCreate() {
       await addStep(created.id, stepTitle);
     }
     createSteps = [];
+    createTags = [];
     closeCreateModal();
     await syncNow();
     toast('任务已创建', 'success');
@@ -1708,6 +1976,30 @@ function bindEvents() {
   els.btnSync.addEventListener('click', () => syncNow(true));
   els.btnNewList.addEventListener('click', () => openListModal(null));
   els.btnNewFolder.addEventListener('click', () => openFolderModal(null));
+
+  // 标签：侧边栏分区折叠 / 管理弹窗 / 详情与新建任务里的标签选择
+  els.tagSectionToggle.addEventListener('click', () => els.tagSection.classList.toggle('collapsed'));
+  els.btnManageTags.addEventListener('click', openTagModal);
+  els.tagModalClose.addEventListener('click', closeTagModal);
+  els.tagModalDone.addEventListener('click', closeTagModal);
+  els.tagModal.addEventListener('click', (e) => { if (e.target === els.tagModal) closeTagModal(); });
+  els.tagNewConfirm.addEventListener('click', confirmNewTag);
+  els.tagNewName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmNewTag(); } });
+  els.detailTagAdd.addEventListener('click', () => {
+    const t = selectedTask();
+    if (t) openTagPicker({ taskId: t.id });
+  });
+  els.createTagAdd.addEventListener('click', () => openTagPicker({ draft: true }));
+  els.tagPickerClose.addEventListener('click', closeTagPicker);
+  els.tagPickerNew.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createTagFromPicker(); } });
+  // 点击浮层外部关闭
+  document.addEventListener('click', (e) => {
+    if (els.tagPicker.classList.contains('hidden')) return;
+    if (els.tagPicker.contains(e.target)) return;
+    if (e.target === els.detailTagAdd || e.target === els.createTagAdd) return;
+    if (e.target.closest && e.target.closest('.tag-add-btn')) return;
+    closeTagPicker();
+  });
   els.btnClearCompleted.addEventListener('click', clearCompleted);
 
   // 周视图拖选时段：移动扩展选区，松开按区间创建（区间换算成开始/结束时间预填弹窗）
@@ -1788,9 +2080,9 @@ function bindEvents() {
   });
   els.quickAdd.addEventListener('input', () => {
     const v = els.quickAdd.value;
-    const hasSyntax = /[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|\d+\s*[点:：]/.test(v);
+    const hasSyntax = /[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|@|\d+\s*[点:：]/.test(v);
     if (hasSyntax && v.trim()) {
-      els.parsePreview.innerHTML = `${ic('sparkles', 'ic-sm')}检测到智能语法，回车后将自动识别日期/任务时间/重复/清单/星标`;
+      els.parsePreview.innerHTML = `${ic('sparkles', 'ic-sm')}检测到智能语法，回车后将自动识别日期/任务时间/重复/标签（#标签）/清单（@清单）/星标`;
       els.parsePreview.classList.remove('hidden');
     } else {
       els.parsePreview.classList.add('hidden');
@@ -1848,7 +2140,8 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    [els.createModal, els.listModal, els.folderModal, els.settingsModal].forEach((m) => m.classList.add('hidden'));
+    [els.createModal, els.listModal, els.folderModal, els.settingsModal, els.tagModal].forEach((m) => m.classList.add('hidden'));
+    closeTagPicker();
     if (state.selectedTaskId) { state.selectedTaskId = null; renderAll(); }
   });
 

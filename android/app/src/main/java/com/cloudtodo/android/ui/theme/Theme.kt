@@ -12,32 +12,38 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val Blue = Color(0xFF2564CF)
-private val BlueDark = Color(0xFF1B4FB0)
-private val BlueLight = Color(0xFFE8F0FE)
-private val Star = Color(0xFFFFB900)
-private val Danger = Color(0xFFD13438)
-private val Green = Color(0xFF107C10)
-private val SurfaceGray = Color(0xFFF5F6F8)
+/* 2026-11-25：色板同步 Web 端设计令牌（backend/.../static/css/styles.css 的 :root），
+ * 主色由 #2564CF 降饱和为 #3B6FD4；表面 / 文本 / 线条 / 语义色一一对应，
+ * 暗色沿用既有深色套（略作对齐）。新增 tertiary = 成功绿（滑动手势 / 进度条用）。 */
+private val Blue = Color(0xFF3B6FD4)
+private val BlueDark = Color(0xFF2F5EBF)
+private val BlueContainer = Color(0xFFEAF0FC)
+private val BlueOnContainer = Color(0xFF244C9E)
+private val Star = Color(0xFFF5A623)
+private val Danger = Color(0xFFC93B3B)
+private val Success = Color(0xFF1E8E4E)
+private val BgGray = Color(0xFFF7F8FA)
+private val SurfaceVariantGray = Color(0xFFF1F3F6)
 
 private val LightColors = lightColorScheme(
     primary = Blue,
     onPrimary = Color.White,
-    primaryContainer = BlueLight,
-    onPrimaryContainer = BlueDark,
+    primaryContainer = BlueContainer,
+    onPrimaryContainer = BlueOnContainer,
     secondary = Star,
     onSecondary = Color.White,
     error = Danger,
     onError = Color.White,
-    background = SurfaceGray,
-    onBackground = Color(0xFF1B1B1B),
-    surface = Color.White,
-    onSurface = Color(0xFF1B1B1B),
-    surfaceVariant = SurfaceGray,
-    onSurfaceVariant = Color(0xFF616161),
-    outline = Color(0xFFE3E6EA),
-    tertiary = Green,
+    // 成功色（完成 / 进度 / 滑动手势右滑）
+    tertiary = Success,
     onTertiary = Color.White,
+    background = BgGray,
+    onBackground = Color(0xFF1A1D23),
+    surface = Color.White,
+    onSurface = Color(0xFF1A1D23),
+    surfaceVariant = SurfaceVariantGray,
+    onSurfaceVariant = Color(0xFF5C6472),
+    outline = Color(0xFFE7E9EE),
 )
 
 private val DarkColors = darkColorScheme(
@@ -49,6 +55,8 @@ private val DarkColors = darkColorScheme(
     onSecondary = Color.White,
     error = Color(0xFFF1666B),
     onError = Color.White,
+    tertiary = Color(0xFF3FB950),
+    onTertiary = Color.White,
     background = Color(0xFF14181F),
     onBackground = Color(0xFFE8EBF0),
     surface = Color(0xFF1C222D),
@@ -56,8 +64,6 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Color(0xFF232B38),
     onSurfaceVariant = Color(0xFFA6B0BF),
     outline = Color(0xFF2C3542),
-    tertiary = Color(0xFF3FB950),
-    onTertiary = Color.White,
 )
 
 @Composable
@@ -74,5 +80,10 @@ fun CloudTodoTheme(
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
         }
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = CloudTodoTypography,
+        shapes = CloudTodoShapes,
+        content = content,
+    )
 }

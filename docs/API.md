@@ -49,11 +49,22 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | PUT | `/api/folders/{id}` | 重命名 `{name, sortOrder?}` |
 | DELETE | `/api/folders/{id}` | 删除分组（组内清单变为未分组，不删除清单） |
 
+## 标签
+
+跨清单的用户级标签，一个任务可同时挂多个标签。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/tags` | 我的标签（不含已删除） |
+| POST | `/api/tags` | 新建 `{name}`（同一用户下标签名唯一，重复返回 409） |
+| PUT | `/api/tags/{id}` | 重命名 `{name}`（全量覆盖，撞名返回 409） |
+| DELETE | `/api/tags/{id}` | 删除（软删除；任务上的引用保留但不再显示） |
+
 ## 任务
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/tasks?view=&listId=&q=&completed=&from=&to=` | 任务查询（`view=calendar` 需 `from`/`to`） |
+| GET | `/api/tasks?view=&listId=&tagId=&q=&completed=&from=&to=` | 任务查询（`view=calendar` 需 `from`/`to`；`tagId` 按标签过滤） |
 | POST | `/api/tasks` | 创建 |
 | GET | `/api/tasks/{id}` | 详情 |
 | PUT | `/api/tasks/{id}` | 更新（全量字段） |
@@ -88,11 +99,13 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
   "repeatType": "NONE | DAILY | WEEKLY | MONTHLY | YEARLY",
   "repeatInterval": 1,
   "sortOrder": 10.0,
+  "tagIds": ["标签 id", "可多个"],
   "steps": [{ "id": "可选", "title": "步骤", "completed": false, "sortOrder": 0 }]
 }
 ```
 
 - `dueTime`/`dueEndTime`：任务时间（HH:mm，结束需晚于开始，服务端不强制校验）。`dueTime` 空 = 全天任务；二者独立于 `reminderAt`（提醒时刻，到点通知用）。创建/更新传 null 即清除。
+- `tagIds`：任务关联的标签 id 列表（全量替换语义）。创建/更新传 null 表示不修改标签，传空数组表示清空所有标签；引用不属于当前用户或不存在的标签返回 404。
 - 时间字段入参为宽松字符串（"15:00" / "15:00:00"），响应输出 `HH:mm`。
 
 响应为 `TaskDto`，内联 `steps` 与 `attachmentCount`，并包含 `createdAt/updatedAt/deleted`。
@@ -100,10 +113,10 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 ### 快速添加智能语法
 
 ```
-POST /api/tasks/parse-smart   { "text": "明天下午3点开会 #工作 ! 每周三" }
+POST /api/tasks/parse-smart   { "text": "明天下午3点开会 #工作 @项目排期 ! 每周三" }
 ```
 
-解析并返回 `{title, dueDate, dueTime, reminderAt, important, repeatType, repeatInterval, listName, myDay}`，不创建任务。支持的语法：
+解析并返回 `{title, dueDate, dueTime, reminderAt, important, repeatType, repeatInterval, listName, tagNames, myDay}`，不创建任务。支持的语法：
 
 | 语法 | 说明 |
 |---|---|
@@ -114,7 +127,8 @@ POST /api/tasks/parse-smart   { "text": "明天下午3点开会 #工作 ! 每周
 | 每天 / 每周 / 每月 / 每年 | 重复规则 |
 | `!` 或 `！` | 重要 |
 | 我的一天 | 加入我的一天 |
-| `#清单名` | 按名称匹配清单 |
+| `#标签名` | 任务标签（可写多个） |
+| `@清单名` | 按名称匹配清单 |
 
 ## 步骤
 
@@ -147,7 +161,7 @@ GET /api/sync/changes?since=2026-11-19T10:00:00Z
 ```
 
 - `since` 为空/`epoch` 时全量拉取。
-- 返回 `{serverTime, lists[], folders[], tasks[], steps[], attachments[]}`，含软删除实体。
+- 返回 `{serverTime, lists[], folders[], tags[], tasks[], steps[], attachments[]}`，含软删除实体。
 - 客户端保存 `serverTime` 作为下次拉取的水位线。
 
 ### 推送本地变更
@@ -157,14 +171,15 @@ POST /api/sync/push
 {
   "folders": [{ "id", "name", "sortOrder", "deleted", "updatedAt" }],
   "lists":  [{ "id", "name", "deleted", "updatedAt", "folderId", "color", "icon" }],
+  "tags":   [{ "id", "name", "deleted", "updatedAt" }],
   "tasks":  [{ "id", "listId", "title", "notes", "dueDate", "dueTime", "dueEndTime", "reminderAt", "important",
-               "myDayDate", "completed", "repeatType", "repeatInterval", "sortOrder",
+               "myDayDate", "completed", "repeatType", "repeatInterval", "sortOrder", "tagIds",
                "deleted", "updatedAt" }],
   "steps":  [{ "id", "taskId", "title", "completed", "sortOrder", "deleted", "updatedAt" }]
 }
 ```
 
-- 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists 处理）。
+- 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists、**tags 先于 tasks** 处理：任务引用的标签必须已存在，否则该任务进 `conflicts`）。
 - **LWW**：`updatedAt` 不早于服务端版本才接受；否则该条进入 `conflicts`，客户端重新拉取服务端版本。
 - 返回 `{serverTime, conflicts: [{type, id, reason}]}`。
 - 已彻底清除（purged）的任务：push 未带 `deleted=true` 的上报进入 `conflicts`（reason: 任务已彻底删除），防止其他端复活。

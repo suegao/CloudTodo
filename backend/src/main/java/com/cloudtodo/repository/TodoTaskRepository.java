@@ -17,12 +17,13 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
 
     /**
      * 微软 To Do 风格的智能视图查询：
-     * 我的一天 / 重要 / 已计划 / 全部 / 已完成 / 指定清单 / 关键字搜索。
+     * 我的一天 / 重要 / 已计划 / 全部 / 已完成 / 指定清单 / 指定标签 / 关键字搜索。
      */
     @Query("""
             select t from TodoTask t
             where t.user.id = :userId and t.deleted = false
               and (:listId is null or t.list.id = :listId)
+              and (:tagId is null or exists (select 1 from TodoTask t2 join t2.tagIds tg where t2 = t and tg = :tagId))
               and (:importantOnly = false or t.important = true)
               and (:myDayOnly = false or (t.myDayDate = :today or (t.dueDate is not null and t.dueDate <= :today)))
               and (:plannedOnly = false or t.dueDate is not null)
@@ -32,7 +33,7 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
                      t.dueDate asc nulls last,
                      coalesce(t.sortOrder, 1000000.0) asc, t.createdAt asc
             """)
-    List<TodoTask> findForView(String userId, String listId, boolean importantOnly, boolean myDayOnly,
+    List<TodoTask> findForView(String userId, String listId, String tagId, boolean importantOnly, boolean myDayOnly,
                                boolean plannedOnly, Boolean completed, LocalDate today, String keyword);
 
     /** 按 id + 所属用户精确查找（权限校验一体完成，查不到或非本人都返回 empty） */
@@ -60,6 +61,18 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
 
     /** 已完成任务视图（“已完成”列表） */
     List<TodoTask> findByUserIdAndCompletedTrueAndDeletedFalseOrderByCompletedAtDesc(String userId);
+
+    /**
+     * 批量装载任务的标签引用（避免逐个任务懒加载造成的 N+1，与步骤的批量装载同思路）。
+     *
+     * @return 每行两个元素：任务 id、标签 id；无标签的任务不会出现在结果里
+     */
+    @Query("select t.id, tg from TodoTask t join t.tagIds tg where t.id in :taskIds")
+    List<Object[]> findTagIdsByTaskIds(List<String> taskIds);
+
+    /** 查询单个任务的标签引用（供事务外读取，避免懒加载） */
+    @Query("select tg from TodoTask t join t.tagIds tg where t.id = :taskId")
+    List<String> findTagIdsByTaskId(String taskId);
 
     /** 全量已完成任务（供彻底清除完成项等批量操作使用） */
     @Query("select t from TodoTask t where t.user.id = :userId and t.completed = true and t.deleted = false")

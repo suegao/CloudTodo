@@ -20,6 +20,7 @@ public final class SyncDtos {
     public record SyncChangesResponse(Instant serverTime,
                                       List<ListDto> lists,
                                       List<FolderDto> folders,
+                                      List<TagDto> tags,
                                       List<TaskDto> tasks,
                                       List<StepDto> steps,
                                       List<AttachmentDto> attachments) {
@@ -28,12 +29,14 @@ public final class SyncDtos {
     /** 批量上报请求 */
     public record PushRequest(List<ListUpsert> lists,
                               List<FolderUpsert> folders,
+                              List<TagUpsert> tags,
                               List<TaskUpsert> tasks,
                               List<StepUpsert> steps) {
 
         public PushRequest {
             if (lists == null) lists = List.of();
             if (folders == null) folders = List.of();
+            if (tags == null) tags = List.of();
             if (tasks == null) tasks = List.of();
             if (steps == null) steps = List.of();
         }
@@ -48,12 +51,17 @@ public final class SyncDtos {
     public record FolderUpsert(String id, String name, Double sortOrder, boolean deleted, Instant updatedAt) {
     }
 
+    /** 标签上报项；name 为空且未标记删除时视为参数不完整 */
+    public record TagUpsert(String id, String name, boolean deleted, Instant updatedAt) {
+    }
+
     /** 任务上报项；日期字段为结构化类型（客户端本地已解析完成） */
     public record TaskUpsert(String id, String listId, String title, String notes,
                              LocalDate dueDate, LocalTime dueTime, LocalTime dueEndTime,
                              LocalDateTime reminderAt,
                              boolean important, LocalDate myDayDate, boolean completed,
                              String repeatType, Integer repeatInterval, Double sortOrder,
+                             List<String> tagIds,
                              boolean deleted, Instant updatedAt) {
     }
 

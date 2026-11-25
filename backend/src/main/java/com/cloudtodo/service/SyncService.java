@@ -5,16 +5,19 @@ import com.cloudtodo.dto.FolderDto;
 import com.cloudtodo.dto.ListDto;
 import com.cloudtodo.dto.StepDto;
 import com.cloudtodo.dto.SyncDtos;
+import com.cloudtodo.dto.TagDto;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.entity.Attachment;
 import com.cloudtodo.entity.Folder;
 import com.cloudtodo.entity.RepeatType;
+import com.cloudtodo.entity.Tag;
 import com.cloudtodo.entity.TaskStep;
 import com.cloudtodo.entity.TodoList;
 import com.cloudtodo.entity.TodoTask;
 import com.cloudtodo.entity.User;
 import com.cloudtodo.repository.AttachmentRepository;
 import com.cloudtodo.repository.FolderRepository;
+import com.cloudtodo.repository.TagRepository;
 import com.cloudtodo.repository.TaskStepRepository;
 import com.cloudtodo.repository.TodoListRepository;
 import com.cloudtodo.repository.TodoTaskRepository;
@@ -31,6 +34,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 多端同步服务。
@@ -48,6 +53,7 @@ public class SyncService {
 
     private final TodoListRepository listRepository;
     private final FolderRepository folderRepository;
+    private final TagRepository tagRepository;
     private final TodoTaskRepository taskRepository;
     private final TaskStepRepository stepRepository;
     private final AttachmentRepository attachmentRepository;
@@ -69,33 +75,40 @@ public class SyncService {
 
         List<TodoList> lists = listRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
         List<Folder> folders = folderRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
+        List<Tag> tags = tagRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
         List<TodoTask> tasks = taskRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
         List<TaskStep> steps = stepRepository.findByTaskUserIdAndUpdatedAtAfter(user.getId(), since);
         List<Attachment> attachments = attachmentRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
 
-        // 任务内联全量步骤（含已删除），客户端可直接整体替换
+        // 任务内联全量步骤（含已删除）与标签引用，客户端可直接整体替换
         Map<String, List<TaskStep>> stepsByTask = new HashMap<>();
+        Map<String, List<String>> tagIdsByTask = new HashMap<>();
         if (!tasks.isEmpty()) {
             List<String> taskIds = tasks.stream().map(TodoTask::getId).toList();
             for (TaskStep s : stepRepository.findByTaskIdIn(taskIds)) {
                 stepsByTask.computeIfAbsent(s.getTask().getId(), k -> new ArrayList<>()).add(s);
             }
+            for (Object[] row : taskRepository.findTagIdsByTaskIds(taskIds)) {
+                tagIdsByTask.computeIfAbsent((String) row[0], k -> new ArrayList<>()).add((String) row[1]);
+            }
         }
 
         List<TaskDto> taskDtos = tasks.stream()
-                .map(t -> mapper.toDto(t, stepsByTask.getOrDefault(t.getId(), List.of()), 0))
+                .map(t -> mapper.toDto(t, tagIdsByTask.getOrDefault(t.getId(), List.of()),
+                        stepsByTask.getOrDefault(t.getId(), List.of()), 0))
                 .toList();
 
         SyncDtos.SyncChangesResponse resp = new SyncDtos.SyncChangesResponse(
                 Instant.now(),
                 lists.stream().map(mapper::toDto).toList(),
                 folders.stream().map(mapper::toDto).toList(),
+                tags.stream().map(mapper::toDto).toList(),
                 taskDtos,
                 steps.stream().map(mapper::toDto).toList(),
                 attachments.stream().map(a -> attachmentService.toDto(a, true)).toList());
-        log.info("同步 pull 完成 userId={} lists={} folders={} tasks={} steps={} attachments={} serverTime={}",
-                user.getId(), resp.lists().size(), resp.folders().size(), resp.tasks().size(),
-                resp.steps().size(), resp.attachments().size(), resp.serverTime());
+        log.info("同步 pull 完成 userId={} lists={} folders={} tags={} tasks={} steps={} attachments={} serverTime={}",
+                user.getId(), resp.lists().size(), resp.folders().size(), resp.tags().size(),
+                resp.tasks().size(), resp.steps().size(), resp.attachments().size(), resp.serverTime());
         return resp;
     }
 
@@ -108,8 +121,9 @@ public class SyncService {
     @Transactional
     public SyncDtos.PushResponse push(SyncDtos.PushRequest req) {
         User user = currentUserService.get();
-        log.info("同步 push 开始 userId={} folders={} lists={} tasks={} steps={}",
-                user.getId(), req.folders().size(), req.lists().size(), req.tasks().size(), req.steps().size());
+        log.info("同步 push 开始 userId={} folders={} lists={} tags={} tasks={} steps={}",
+                user.getId(), req.folders().size(), req.lists().size(), req.tags().size(),
+                req.tasks().size(), req.steps().size());
         List<SyncDtos.ConflictItem> conflicts = new ArrayList<>();
 
         // 1. 分组（清单可能引用分组，先处理）
@@ -183,6 +197,35 @@ public class SyncService {
             }
         }
 
+        for (SyncDtos.TagUpsert u : req.tags()) {
+            if (u.id() == null || (isBlank(u.name()) && !u.deleted())) {
+                conflicts.add(new SyncDtos.ConflictItem("tag", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            Optional<Tag> existing = tagRepository.findById(u.id());
+            if (existing.isPresent()) {
+                Tag tag = existing.get();
+                if (!tag.getUser().getId().equals(user.getId())) {
+                    conflicts.add(new SyncDtos.ConflictItem("tag", u.id(), "不属于当前用户"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), tag.getUpdatedAt())) {
+                    conflicts.add(new SyncDtos.ConflictItem("tag", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                if (u.deleted()) {
+                    tag.setDeleted(true);
+                } else {
+                    tag.setDeleted(false);
+                    tag.setName(u.name().trim());
+                }
+                tagRepository.save(tag);
+            } else {
+                tagRepository.save(Tag.builder()
+                        .id(u.id()).user(user).name(u.name().trim()).deleted(u.deleted()).build());
+            }
+        }
+
         for (SyncDtos.TaskUpsert u : req.tasks()) {
             if (u.id() == null || (isBlank(u.title()) && !u.deleted())) {
                 conflicts.add(new SyncDtos.ConflictItem("task", String.valueOf(u.id()), "参数不完整"));
@@ -195,6 +238,18 @@ public class SyncService {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "清单不存在或未同步: " + u.listId()));
                     continue;
                 }
+            }
+            // 标签引用校验：标签必须已同步存在（软删的标签仍保留引用，故不过滤 deleted）
+            List<String> tagIds = List.of();
+            if (u.tagIds() != null && !u.tagIds().isEmpty()) {
+                List<Tag> owned = tagRepository.findByUserIdAndIdIn(user.getId(), u.tagIds());
+                Set<String> ownedIds = owned.stream().map(Tag::getId).collect(Collectors.toSet());
+                List<String> unknown = u.tagIds().stream().filter(id -> !ownedIds.contains(id)).toList();
+                if (!unknown.isEmpty()) {
+                    conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "标签不存在或未同步: " + String.join(",", unknown)));
+                    continue;
+                }
+                tagIds = List.copyOf(u.tagIds());
             }
             Optional<TodoTask> existing = taskRepository.findById(u.id());
             if (existing.isPresent()) {
@@ -212,7 +267,7 @@ public class SyncService {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "服务端版本更新"));
                     continue;
                 }
-                applyTask(t, u, listRef.orElse(null));
+                applyTask(t, u, listRef.orElse(null), tagIds);
                 taskRepository.save(t);
             } else {
                 TodoTask t = TodoTask.builder()
@@ -220,7 +275,7 @@ public class SyncService {
                         .user(user)
                         .deleted(false)
                         .build();
-                applyTask(t, u, listRef.orElse(null));
+                applyTask(t, u, listRef.orElse(null), tagIds);
                 taskRepository.save(t);
             }
         }
@@ -272,7 +327,7 @@ public class SyncService {
     }
 
     /** 将上报项应用到已有/新建任务实体（软删除、字段全量覆盖、完成时间转换） */
-    private void applyTask(TodoTask t, SyncDtos.TaskUpsert u, TodoList list) {
+    private void applyTask(TodoTask t, SyncDtos.TaskUpsert u, TodoList list, List<String> tagIds) {
         t.setList(list);
         if (u.deleted()) {
             t.setDeleted(true);
@@ -293,6 +348,10 @@ public class SyncService {
             t.setRepeatType(parseRepeatLenient(u.repeatType()));
             t.setRepeatInterval(u.repeatInterval() == null || u.repeatInterval() <= 0 ? 1 : u.repeatInterval());
             t.setSortOrder(u.sortOrder());
+            // 标签引用全量替换（null 表示本次不携带标签，保持原值）
+            if (u.tagIds() != null) {
+                t.setTagIds(new ArrayList<>(tagIds));
+            }
         }
     }
 

@@ -12,11 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.screens.TaskDetailPane
 import com.cloudtodo.android.ui.screens.TaskListPane
@@ -24,11 +28,14 @@ import com.cloudtodo.android.ui.screens.TaskListPane
 /**
  * 宽屏根布局（折叠屏展开 / 平板）：
  *
- * - Medium（600–840dp）：`列表 | 详情` 双栏，导航仍用模态抽屉。
- * - Expanded（≥840dp）：`导航栏 | 列表 | 详情` 三栏，导航用常驻 NavigationRail。
+ * - Medium（600–840dp）：`列表 | 右栏` 双栏，导航仍用模态抽屉。
+ * - Expanded（≥840dp）：`导航栏 | 列表 | 右栏` 三栏，导航用常驻 NavigationRail。
+ * - **右栏两态**：选中任务 → 任务详情（三栏：菜单 | 任务 | 详情）；
+ *   未选中 → 「我的一天」面板（今日进度 + 今日任务 + 建议 + 已完成分组）。
  * - 存在**分隔型折痕**时，两个 pane 分别落在折痕两侧（竖向折痕 → 左右分栏，
- *   横向折痕 → 上下分栏），内容不会被折痕切断。
+ *   横向折痕 → 上下分栏），内容不会被物理折痕切断。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdaptiveHome(
     viewModel: MainViewModel,
@@ -42,6 +49,7 @@ fun AdaptiveHome(
     val detailTask by viewModel.detailTask.collectAsState()
     val detailSteps by viewModel.detailSteps.collectAsState()
     val detailAttachments by viewModel.detailAttachments.collectAsState()
+    val myDayTasks by viewModel.myDayTasks.collectAsState()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val totalWidthDp = maxWidth.value
@@ -51,6 +59,49 @@ fun AdaptiveHome(
             0f
         }
         val availableWidthDp = totalWidthDp - railWidthDp
+
+        // 右栏内容：选中任务 → 详情；未选中 → 「我的一天」面板。
+        // 左右分栏与上下分栏（桌面半开模式）共用同一内容，仅外层布局不同；
+        // bottomPane = true 时该 pane 位于横向折痕下方，需避让底部导航栏且顶栏不再重复避让状态栏。
+        val rightPane: @Composable (Modifier, Boolean) -> Unit = { paneModifier, bottomPane ->
+            val contentInsets = if (bottomPane) {
+                WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
+            } else {
+                ScaffoldDefaults.contentWindowInsets
+            }
+            val topBarInsets = if (bottomPane) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                TopAppBarDefaults.windowInsets
+            }
+            if (selectedId != null) {
+                TaskDetailPane(
+                    task = detailTask,
+                    steps = detailSteps,
+                    attachments = detailAttachments,
+                    lists = state.lists,
+                    tags = state.tags,
+                    viewModel = viewModel,
+                    modifier = paneModifier,
+                    contentWindowInsets = contentInsets,
+                    topBarWindowInsets = topBarInsets,
+                    showBackButton = false,
+                    onCollapse = { viewModel.selectTask(null) },
+                )
+            } else {
+                MyDayPane(
+                    state = state,
+                    myDayTasks = myDayTasks,
+                    selectedTaskId = selectedId,
+                    viewModel = viewModel,
+                    modifier = paneModifier,
+                    contentWindowInsets = contentInsets,
+                    topBarWindowInsets = topBarInsets,
+                    // 中栏正处于「我的一天」视图时不重复展示建议
+                    showSuggestions = state.filter.filter != TaskFilter.MY_DAY,
+                )
+            }
+        }
 
         if (layout.splitAxis == SplitAxis.Horizontal && fold != null) {
             /* ---- 半开桌面模式：横向折痕 → 上下分栏 ---- */
@@ -63,26 +114,21 @@ fun AdaptiveHome(
                         .fillMaxWidth()
                         .height(topHeightDp.dp),
                     selectedTaskId = selectedId,
-                    onOpenTask = { viewModel.selectTask(it) },
+                    onOpenTask = { id ->
+                        // 宽屏：再次点击已选中项 → 取消选中，右栏回到「我的一天」
+                        viewModel.selectTask(if (id == selectedId) null else id)
+                    },
                     onLogout = onLogout,
                 )
                 if (fold.thicknessDp > 0f) {
                     // 折痕本身留白，上下两个面板不跨过折痕
                     Spacer(Modifier.height(fold.thicknessDp.dp))
                 }
-                TaskDetailPane(
-                    task = detailTask,
-                    steps = detailSteps,
-                    attachments = detailAttachments,
-                    lists = state.lists,
-                    viewModel = viewModel,
-                    modifier = Modifier
+                rightPane(
+                    Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    // 下半屏顶部就是折痕，不再重复避让状态栏；底部仍避让导航栏
-                    contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom),
-                    topBarWindowInsets = WindowInsets(0, 0, 0, 0),
-                    showBackButton = false,
+                    true,
                 )
             }
         } else {
@@ -114,22 +160,17 @@ fun AdaptiveHome(
                     viewModel = viewModel,
                     modifier = Modifier.width(listWidthDp.dp),
                     selectedTaskId = selectedId,
-                    onOpenTask = { viewModel.selectTask(it) },
+                    onOpenTask = { id ->
+                        // 宽屏：再次点击已选中项 → 取消选中，右栏回到「我的一天」
+                        viewModel.selectTask(if (id == selectedId) null else id)
+                    },
                     onLogout = onLogout,
                 )
                 if (hingeGapDp > 0f) {
                     // 折痕本身留白，两侧内容不跨过折痕
                     Spacer(Modifier.width(hingeGapDp.dp))
                 }
-                TaskDetailPane(
-                    task = detailTask,
-                    steps = detailSteps,
-                    attachments = detailAttachments,
-                    lists = state.lists,
-                    viewModel = viewModel,
-                    modifier = Modifier.weight(1f),
-                    showBackButton = false,
-                )
+                rightPane(Modifier.weight(1f), false)
             }
         }
     }

@@ -51,14 +51,15 @@ class P0P1FlowTest extends ApiTestBase {
         mockMvc.perform(post("/api/tasks/parse-smart")
                         .header("Authorization", auth())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"text\":\"明天下午3点开会 #工作 !\"}"))
+                        .content("{\"text\":\"明天下午3点开会 #工作 @项目排期 !\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("开会"))
                 .andExpect(jsonPath("$.dueDate").value(LocalDate.now().plusDays(1).toString()))
                 .andExpect(jsonPath("$.dueTime").value("15:00"))
                 .andExpect(jsonPath("$.reminderAt").doesNotExist())
                 .andExpect(jsonPath("$.important").value(true))
-                .andExpect(jsonPath("$.listName").value("工作"));
+                .andExpect(jsonPath("$.listName").value("项目排期"))
+                .andExpect(jsonPath("$.tagNames[0]").value("工作"));
     }
 
     @Test

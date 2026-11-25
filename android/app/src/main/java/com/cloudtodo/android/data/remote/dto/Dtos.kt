@@ -53,6 +53,15 @@ data class ListDto(
 )
 
 @Serializable
+data class TagDto(
+    val id: String = "",
+    val name: String = "",
+    val deleted: Boolean = false,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
 data class FolderDto(
     val id: String = "",
     val name: String = "",
@@ -94,6 +103,8 @@ data class TaskDto(
     val repeatType: String? = "NONE",
     val repeatInterval: Int = 1,
     val sortOrder: Double? = null,
+    /** 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个） */
+    val tagIds: List<String> = emptyList(),
     val deleted: Boolean = false,
     val attachmentCount: Int = 0,
     /** 详情/创建响应内联步骤；同步协议不含此字段 */
@@ -131,6 +142,8 @@ data class SmartParseDto(
     val repeatType: String? = null,
     val repeatInterval: Int = 1,
     val listName: String? = null,
+    /** "#标签名" 命中的标签名称列表（可多个） */
+    val tagNames: List<String> = emptyList(),
     val myDay: Boolean = false,
 )
 
@@ -142,6 +155,7 @@ data class SyncChangesDto(
     val serverTime: String = "",
     val folders: List<FolderDto> = emptyList(),
     val lists: List<ListDto> = emptyList(),
+    val tags: List<TagDto> = emptyList(),
     val tasks: List<TaskDto> = emptyList(),
     val steps: List<StepDto> = emptyList(),
     val attachments: List<AttachmentDto> = emptyList(),
@@ -152,6 +166,7 @@ data class SyncChangesDto(
 data class SyncPushDto(
     val folders: List<FolderDto> = emptyList(),
     val lists: List<ListDto> = emptyList(),
+    val tags: List<TagDto> = emptyList(),
     val tasks: List<TaskDto> = emptyList(),
     val steps: List<StepDto> = emptyList(),
 )

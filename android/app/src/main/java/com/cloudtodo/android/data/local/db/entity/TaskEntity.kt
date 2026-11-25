@@ -32,6 +32,8 @@ data class TaskEntity(
     val repeatType: String = "NONE",
     val repeatInterval: Int = 1,
     val sortOrder: Double? = null,
+    /** 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个） */
+    val tagIds: List<String> = emptyList(),
     /** 软删除标记（经同步传播） */
     val deleted: Boolean = false,
     /** 已彻底清除（服务端 purged，不可恢复） */

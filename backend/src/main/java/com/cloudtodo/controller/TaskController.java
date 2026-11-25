@@ -33,6 +33,7 @@ public class TaskController {
      * @param view      myday=我的一天, important=重要, planned=已计划, all=所有, completed=已完成, trash=回收站,
      *                  calendar=日历区间（需 from/to，YYYY-MM-DD，含已完成）
      * @param listId    指定清单（优先于 view）
+     * @param tagId     指定标签（与 listId 可同时生效）
      * @param q         标题关键字搜索
      * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
      * @param sort      smart(默认) | due | importance | alpha | created | manual
@@ -41,15 +42,16 @@ public class TaskController {
     @GetMapping
     public List<TaskDto> list(@RequestParam(required = false) String view,
                               @RequestParam(required = false) String listId,
+                              @RequestParam(required = false) String tagId,
                               @RequestParam(required = false) String q,
                               @RequestParam(required = false) Boolean completed,
                               @RequestParam(required = false) String sort,
                               @RequestParam(required = false) String from,
                               @RequestParam(required = false) String to) {
-        return taskService.listByView(view, listId, q, completed, sort, from, to);
+        return taskService.listByView(view, listId, tagId, q, completed, sort, from, to);
     }
 
-    /** 快速添加智能语法解析："明天下午3点开会 #工作 !" */
+    /** 快速添加智能语法解析："明天下午3点开会 #工作 @"项目排期" !" */
     @PostMapping("/parse-smart")
     public com.cloudtodo.util.SmartParseUtil.ParsedTask parseSmart(@RequestBody java.util.Map<String, String> body) {
         return taskService.parseSmart(body.getOrDefault("text", ""));

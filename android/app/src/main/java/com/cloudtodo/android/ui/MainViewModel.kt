@@ -9,6 +9,7 @@ import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
 import com.cloudtodo.android.data.local.db.entity.FolderEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
+import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.data.repository.SmartListCounts
 import com.cloudtodo.android.data.prefs.SettingsStore
@@ -62,15 +63,20 @@ data class MainUiState(
     val filter: FilterSpec = FilterSpec(),
     val lists: List<ListEntity> = emptyList(),
     val folders: List<FolderEntity> = emptyList(),
+    val tags: List<TagEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
     val suggestions: List<TaskEntity> = emptyList(),
     /** 抽屉智能列表计数角标 */
     val counts: SmartListCounts = SmartListCounts(),
+    /** 各标签的未完成任务数（侧边栏标签分区角标） */
+    val tagCounts: Map<String, Int> = emptyMap(),
     val syncing: Boolean = false,
     val lastSyncText: String = "尚未同步",
     val storageType: String? = null,
     val sortMode: SortMode = SortMode.SMART,
     val message: String? = null,
+    /** 当前 message 是否带「撤销」动作（软删除后可恢复） */
+    val undoDelete: Boolean = false,
 )
 
 /**
@@ -80,6 +86,10 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = ServiceLocator.repository
+
+    /** 最近一次软删除的任务 id（Snackbar「撤销」用，撤销后清空） */
+    var lastDeletedId: String? = null
+        private set
 
     private val _loginState = MutableStateFlow(LoginUiState())
     val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
@@ -108,10 +118,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloadChannel = Channel<File>(Channel.BUFFERED)
     val downloadEvents: kotlinx.coroutines.flow.Flow<File> = downloadChannel.receiveAsFlow()
 
+    /**
+     * 「我的一天」面板数据：今日任务全集（含已完成），供宽屏右栏使用。
+     * 紧凑屏的「我的一天」视图仍走 mainState.tasks（仅未完成），两路数据互不影响。
+     */
+    val myDayTasks: StateFlow<List<TaskEntity>> =
+        repo.observeMyDayAll()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
         viewModelScope.launch {
             val loggedIn = repo.observeLoggedIn().first()
             _loginState.update { it.copy(checking = false, loggedIn = loggedIn) }
+        }
+        viewModelScope.launch {
+            // 回填上次生效的服务器地址：登录页「设置自建服务器」展开时显示它，
+            // 用户删空即表示要回到官方云端（见 submitAuth）
+            val saved = ServiceLocator.settings.baseUrl.first()
+            _loginState.update { st ->
+                // 回填是异步的，若用户已经手动改过地址则不覆盖
+                if (st.baseUrl == SettingsStore.DEFAULT_BASE_URL) st.copy(baseUrl = saved) else st
+            }
         }
         viewModelScope.launch {
             repo.observeLoggedIn().collect { logged ->
@@ -136,6 +163,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }.collect { /* 状态已在 transform 中更新 */ }
+        }
+        viewModelScope.launch {
+            combine(repo.observeTags(), repo.observeTagCounts()) { tags, counts -> tags to counts }
+                .collect { (tags, counts) ->
+                    _mainState.update { it.copy(tags = tags, tagCounts = counts) }
+                }
         }
         viewModelScope.launch {
             _filter.collect { f -> _mainState.update { it.copy(filter = f) } }
@@ -186,12 +219,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _loginState.update { it.copy(error = "请输入邮箱和密码") }
             return
         }
+        // 地址框留空 = 回落到官方云端（用户删掉自己填的自建地址即表示要回官方）
+        val baseUrl = s.baseUrl.trim().ifBlank { SettingsStore.DEFAULT_BASE_URL }
         viewModelScope.launch {
             _loginState.update { it.copy(loading = true, error = null) }
             // 关键：登录/注册请求必须打到用户填写的地址——先同步切换并持久化，
-            // 否则首次登录仍用启动时的默认地址（10.0.2.2:8080），必然「网络不可达」
-            repo.setServerBaseUrl(s.baseUrl)
-            ServiceLocator.useBaseUrl(s.baseUrl)
+            // 否则首次登录仍用启动时的默认地址，必然「网络不可达」
+            repo.setServerBaseUrl(baseUrl)
+            ServiceLocator.useBaseUrl(baseUrl)
             val result = if (s.registerMode) {
                 repo.register(s.email, s.password, s.displayName)
             } else {
@@ -251,10 +286,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefillDueDate: String? = null,
         prefillDueTime: String? = null,
         prefillDueEndTime: String? = null,
+        tagIds: List<String> = emptyList(),
     ) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            repo.createTaskSmart(text, chosenListId, prefillDueDate, prefillDueTime, prefillDueEndTime)
+            repo.createTaskSmart(text, chosenListId, prefillDueDate, prefillDueTime, prefillDueEndTime, tagIds)
+        }
+    }
+
+    /**
+     * 底部快速输入栏的一键创建：智能语法解析 + 继承当前视图的清单 / 标签，
+     * 「我的一天」视图下自动加入我的一天（与 [createTask] 的兜底逻辑一致）。
+     */
+    fun quickCreate(text: String) {
+        if (text.isBlank()) return
+        val spec = _filter.value
+        viewModelScope.launch {
+            repo.createTaskSmart(
+                text = text,
+                chosenListId = if (spec.filter == TaskFilter.LIST) spec.listId else null,
+                chosenTagIds = if (spec.filter == TaskFilter.TAG) listOfNotNull(spec.tagId) else emptyList(),
+                myDay = if (spec.filter == TaskFilter.MY_DAY) DateUtils.today() else null,
+            )
         }
     }
 
@@ -265,15 +318,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dueDate: String? = null,
         dueTime: String? = null,
         dueEndTime: String? = null,
+        tagIds: List<String> = emptyList(),
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
             // 仅在我的一天视图下创建时自动加入我的一天；其他视图需手动勾选
             val myDay = if (_filter.value.filter == TaskFilter.MY_DAY) DateUtils.today() else null
             if (dueDate == null && dueTime == null) {
-                repo.createTask(title, listId, myDay)
+                repo.createTask(title, listId, myDay, tagIds)
             } else {
-                repo.createTaskDated(title, listId, myDay, dueDate, dueTime, dueEndTime)
+                repo.createTaskDated(title, listId, myDay, dueDate, dueTime, dueEndTime, tagIds)
             }
         }
     }
@@ -291,7 +345,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setCompleted(id: String, completed: Boolean) = launchRepo { repo.setCompleted(id, completed) }
     fun deleteTask(id: String) {
         selectTask(null)
+        // 记录待撤销的 id，Snackbar「撤销」可恢复（软删除天然支持）
+        lastDeletedId = id
+        _mainState.update { it.copy(message = "任务已删除", undoDelete = true) }
         launchRepo { repo.deleteTask(id) }
+    }
+
+    /** 撤销最近一次删除（Snackbar 动作） */
+    fun undoDelete() {
+        val id = lastDeletedId ?: return
+        lastDeletedId = null
+        _mainState.update { it.copy(message = null, undoDelete = false) }
+        launchRepo { repo.restoreTask(id) }
     }
     fun restoreTask(id: String) = launchRepo { repo.restoreTask(id) }
 
@@ -322,6 +387,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createFolder(name: String) = launchRepo { repo.createFolder(name) }
     fun renameFolder(id: String, name: String) = launchRepo { repo.renameFolder(id, name) }
     fun deleteFolder(id: String) = launchRepo { repo.deleteFolder(id) }
+
+    /* ---------------- 标签 ---------------- */
+
+    fun createTag(name: String) = launchRepo { repo.createTag(name) }
+    fun renameTag(id: String, name: String) = launchRepo { repo.renameTag(id, name) }
+    fun deleteTag(id: String) {
+        if (_filter.value.tagId == id) setFilter(FilterSpec(TaskFilter.ALL))
+        launchRepo { repo.deleteTag(id) }
+    }
+
+    fun setTaskTags(taskId: String, tagIds: List<String>) = launchRepo { repo.setTaskTags(taskId, tagIds) }
 
     /* ---------------- 步骤 ---------------- */
 
@@ -378,7 +454,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun consumeMessage() = _mainState.update { it.copy(message = null) }
+    fun consumeMessage() = _mainState.update { it.copy(message = null, undoDelete = false) }
 
     private fun launchRepo(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

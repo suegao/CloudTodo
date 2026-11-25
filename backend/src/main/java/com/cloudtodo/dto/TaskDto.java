@@ -45,9 +45,11 @@ public record TaskDto(
         String repeatType,
         /** 重复间隔，如每 N 天/周/月/年 */
         int repeatInterval,
-        /** 手动排序权重 */
+/** 手动排序权重 */
         Double sortOrder,
-        /** 内联返回的步骤子清单（含已删除），避免移动端二次拉取 */
+        /** 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个） */
+        java.util.List<String> tagIds,
+        /** 内联返回的步骤子清单（含已删除） */
         java.util.List<StepDto> steps,
         /** 附件数量（不含附件内容） */
         int attachmentCount,
@@ -93,6 +95,8 @@ public record TaskDto(
             Integer repeatInterval,
             /** 手动排序权重 */
             Double sortOrder,
+            /** 任务关联的标签 id 列表；null 表示不修改，非空（含空数组）按全量替换处理 */
+            java.util.List<String> tagIds,
             /** 步骤子清单；null 表示不修改，非空按全量替换处理 */
             java.util.List<StepDto.StepRequest> steps
     ) {

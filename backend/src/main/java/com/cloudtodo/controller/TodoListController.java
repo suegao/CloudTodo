@@ -55,6 +55,6 @@ public class TodoListController {
     /** 清单下的任务 */
     @GetMapping("/{id}/tasks")
     public List<TaskDto> tasks(@PathVariable String id) {
-        return taskService.findForView(id, false, false, false, false, null);
+        return taskService.findForView(id, null, false, false, false, false, null);
     }
 }

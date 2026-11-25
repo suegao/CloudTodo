@@ -42,8 +42,10 @@ import com.cloudtodo.android.ui.MainViewModel
 
 /**
  * 登录 / 注册页。
- * 服务器地址默认 http://10.0.2.2:8080（Android 模拟器访问本机）；
- * 真机请改为电脑局域网 IP，如 http://192.168.1.5:8080。
+ *
+ * 默认直接连官方云端（[com.cloudtodo.android.data.prefs.SettingsStore.DEFAULT_BASE_URL]），
+ * 只需要输入邮箱和密码；自建服务器地址收在底部的「设置自建服务器」里，点开才填写。
+ * 地址框留空表示使用官方云端（见 MainViewModel.submitAuth）。
  */
 @Composable
 fun LoginScreen(
@@ -51,6 +53,8 @@ fun LoginScreen(
     viewModel: MainViewModel,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
+    /** 「设置自建服务器」是否展开（默认收起） */
+    var showServer by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     Column(
@@ -70,16 +74,6 @@ fun LoginScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(32.dp))
-
-        OutlinedTextField(
-            value = state.baseUrl,
-            onValueChange = viewModel::onBaseUrlChange,
-            label = { Text("服务器地址") },
-            placeholder = { Text("https://todo.codesue.dev/") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
 
         OutlinedTextField(
             value = state.email,
@@ -156,11 +150,27 @@ fun LoginScreen(
 
         Spacer(Modifier.height(24.dp))
         Text(
-            "云端部署直接填 https:// 开头的地址（http 会被重定向导致登录失败）\n" +
-                "本地开发：模拟器访问本机用 http://10.0.2.2:8080，真机用电脑局域网 IP",
+            "默认连接云端服务器，数据通过账号在多端同步\n" +
+                "附件支持本地磁盘 / MinIO 对象存储",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+
+        Spacer(Modifier.height(16.dp))
+        if (showServer) {
+            OutlinedTextField(
+                value = state.baseUrl,
+                onValueChange = viewModel::onBaseUrlChange,
+                label = { Text("自建服务器地址") },
+                placeholder = { Text("https://todo.codesue.dev/") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        TextButton(onClick = { showServer = !showServer }) {
+            Text(if (showServer) "收起服务器设置" else "设置自建服务器")
+        }
     }
 }

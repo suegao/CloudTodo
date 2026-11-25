@@ -3,6 +3,7 @@ target/
 build/
 *.class
 *.jar
+*.apk
 !**/gradle/wrapper/gradle-wrapper.jar
 
 # ------------ IDE ------------
@@ -34,3 +35,6 @@ node_modules/
 
 # ------------ 原型验证工具页（本地用） ------------
 docs/prototype/web/_verify/
+
+# 文档打包产物
+*.zip

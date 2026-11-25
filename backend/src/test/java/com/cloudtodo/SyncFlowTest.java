@@ -79,6 +79,15 @@ class SyncFlowTest extends ApiTestBase {
         return m;
     }
 
+    private Map<String, Object> tagUpsert(String id, String name, boolean deleted, Instant updatedAt) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("name", name);
+        m.put("deleted", deleted);
+        m.put("updatedAt", updatedAt.toString());
+        return m;
+    }
+
     private String push(String auth, Map<String, Object> body) throws Exception {
         return mockMvc.perform(post("/api/sync/push")
                         .header("Authorization", auth)
@@ -221,8 +230,7 @@ class SyncFlowTest extends ApiTestBase {
     }
 
     @Test
-    void purgedTaskCannotResurrectViaSync() throws Exception {
-        String token = registerAndLogin();
+    void purgedTaskCannotResurrectViaSync() throws Exception {        String token = registerAndLogin();
         String taskId = createTask(token, Map.of("title", "同步复活任务"));
         mockMvc.perform(delete("/api/tasks/" + taskId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
@@ -240,5 +248,116 @@ class SyncFlowTest extends ApiTestBase {
         assertTrue(resp.contains("任务已彻底删除"), "应返回已清除冲突: " + resp);
         TodoTask after = taskRepository.findById(taskId).orElseThrow();
         assertTrue(after.isDeleted() && after.isPurged());
+    }
+
+    @Test
+    void syncIncludesTagsAndTaskTagReferences() throws Exception {
+        String auth = auth();
+        Instant now = Instant.now();
+        String tagId = UUID.randomUUID().toString();
+        String taskId = UUID.randomUUID().toString();
+
+        // 同批上报：标签 + 引用该标签的任务
+        Map<String, Object> task = taskUpsert(taskId, null, "带标签任务", false, now);
+        task.put("tagIds", List.of(tagId));
+        push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(tagUpsert(tagId, "工作", false, now)),
+                "tasks", List.of(task),
+                "steps", List.of()));
+
+        // 全量拉取：标签在顶层 tags[]，任务内联 tagIds
+        mockMvc.perform(get("/api/sync/changes?since=epoch").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[?(@.id == '" + tagId + "')].name").value("工作"))
+                .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].tagIds[0]").value(tagId));
+
+        // 任务确实落库了标签引用
+        assertTrue(taskRepository.findTagIdsByTaskId(taskId).contains(tagId));
+    }
+
+    @Test
+    void taskReferencingUnknownTagIsRejected() throws Exception {
+        String auth = auth();
+        Instant now = Instant.now();
+        String taskId = UUID.randomUUID().toString();
+        String unknownTagId = UUID.randomUUID().toString();
+
+        Map<String, Object> task = taskUpsert(taskId, null, "引用未同步标签", false, now);
+        task.put("tagIds", List.of(unknownTagId));
+        String resp = push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(),
+                "tasks", List.of(task),
+                "steps", List.of()));
+
+        assertTrue(resp.contains("标签不存在或未同步"), "应返回标签未同步冲突: " + resp);
+        assertTrue(taskRepository.findById(taskId).isEmpty(), "任务不应被创建");
+    }
+
+    @Test
+    void tagDeletePropagatesAndTaskKeepsReference() throws Exception {
+        String auth = auth();
+        Instant now = Instant.now();
+        String tagId = UUID.randomUUID().toString();
+        String taskId = UUID.randomUUID().toString();
+
+        Map<String, Object> task = taskUpsert(taskId, null, "带标签任务", false, now);
+        task.put("tagIds", List.of(tagId));
+        push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(tagUpsert(tagId, "临时标签", false, now)),
+                "tasks", List.of(task),
+                "steps", List.of()));
+
+        // 删除标签
+        push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(tagUpsert(tagId, "临时标签", true, now.plusSeconds(5))),
+                "tasks", List.of(),
+                "steps", List.of()));
+
+        // 删除标记经同步传播；任务上的引用保留
+        mockMvc.perform(get("/api/sync/changes?since=epoch").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[?(@.id == '" + tagId + "')].deleted").value(true))
+                .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].tagIds[0]").value(tagId));
+        assertTrue(taskRepository.findTagIdsByTaskId(taskId).contains(tagId));
+    }
+
+    @Test
+    void tagLwwConflictKeepsServerVersion() throws Exception {
+        String auth = auth();
+        Instant now = Instant.now();
+        String tagId = UUID.randomUUID().toString();
+
+        push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(tagUpsert(tagId, "原始标签", false, now)),
+                "tasks", List.of(),
+                "steps", List.of()));
+
+        // 过期时间戳的上报被拒绝
+        String resp = push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(tagUpsert(tagId, "过期标签", false, now.minusSeconds(3600))),
+                "tasks", List.of(),
+                "steps", List.of()));
+        assertTrue(resp.contains("\"tag\"") && resp.contains("\"" + tagId + "\""),
+                "应返回 tag 冲突: " + resp);
+
+        mockMvc.perform(get("/api/sync/changes?since=epoch").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[?(@.id == '" + tagId + "')].name").value("原始标签"));
+
+        // 更新时间戳的上报生效
+        push(auth, Map.of(
+                "lists", List.of(),
+                "tags", List.of(tagUpsert(tagId, "最新标签", false, now.plusSeconds(60))),
+                "tasks", List.of(),
+                "steps", List.of()));
+        mockMvc.perform(get("/api/sync/changes?since=epoch").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[?(@.id == '" + tagId + "')].name").value("最新标签"));
     }
 }

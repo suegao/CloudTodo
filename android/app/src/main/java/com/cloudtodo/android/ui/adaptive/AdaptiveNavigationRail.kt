@@ -88,6 +88,25 @@ fun AdaptiveNavigationRail(
                     onClick = { viewModel.setFilter(FilterSpec(TaskFilter.LIST, list.id)) },
                 )
             }
+
+            // 标签分组（清单之后，窄导航栏用 # 字形 + 名称）
+            if (state.tags.isNotEmpty()) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+                state.tags.forEach { tag ->
+                    RailEntry(
+                        icon = "#",
+                        label = tag.name,
+                        selected = state.filter.filter == TaskFilter.TAG &&
+                                state.filter.tagId == tag.id,
+                        badge = state.tagCounts[tag.id] ?: 0,
+                        onClick = { viewModel.setFilter(FilterSpec(TaskFilter.TAG, tagId = tag.id)) },
+                    )
+                }
+            }
         }
     }
 }

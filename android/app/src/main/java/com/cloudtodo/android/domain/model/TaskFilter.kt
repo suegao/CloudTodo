@@ -12,17 +12,20 @@ enum class TaskFilter(val label: String, val icon: String) {
     TRASH("回收站", "🗑"),
     SEARCH("搜索", "🔍"),
     LIST("清单", "📂"),
+    TAG("标签", "#"),
 }
 
-/** 当前视图：智能列表、搜索或指定清单 */
+/** 当前视图：智能列表、搜索、指定清单或指定标签 */
 data class FilterSpec(
     val filter: TaskFilter = TaskFilter.MY_DAY,
     val listId: String? = null,
+    val tagId: String? = null,
     val keyword: String = "",
     val includeCompleted: Boolean = false,
 ) {
     val key: String get() = when (filter) {
         TaskFilter.LIST -> "list:${listId ?: ""}"
+        TaskFilter.TAG -> "tag:${tagId ?: ""}"
         TaskFilter.SEARCH -> "search:$keyword:$includeCompleted"
         else -> filter.name
     }

@@ -5,6 +5,8 @@ import com.cloudtodo.entity.RepeatType;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,9 +22,10 @@ import java.util.regex.Pattern;
  *   每天/每周/每月/每年              → 重复规则
  *   ! 或 ！                          → 重要
  *   我的一天                         → 加入我的一天
- *   #清单名                          → 移动到指定清单（按名称匹配）
+ *   #标签名                          → 任务标签（可多个）
+ *   @清单名                          → 移动到指定清单（按名称匹配）
  *
- * 例："明天下午3点开会 #工作 !" → 截止明天、任务时间15:00、清单"工作"、重要（不自动设置提醒）
+ * 例："明天下午3点开会 #工作 @项目排期 !" → 截止明天、任务时间15:00、标签"工作"、清单"项目排期"、重要（不自动设置提醒）
  */
 public final class SmartParseUtil {
 
@@ -45,8 +48,10 @@ public final class SmartParseUtil {
             String repeatType,
             /** 重复间隔（当前固定为 1） */
             Integer repeatInterval,
-            /** "#清单名" 命中的清单名称，null = 未指定 */
+            /** "@清单名" 命中的清单名称，null = 未指定 */
             String listName,
+            /** "#标签名" 命中的标签名称列表（可多个），空列表 = 未指定 */
+            java.util.List<String> tagNames,
             /** 是否命中"我的一天" */
             boolean myDay
     ) {
@@ -71,7 +76,10 @@ public final class SmartParseUtil {
     private static final Pattern P_YEARLY = Pattern.compile("每年");
     private static final Pattern P_IMPORTANT = Pattern.compile("[!！]");
     private static final Pattern P_MYDAY = Pattern.compile("我的一天");
-    private static final Pattern P_LIST = Pattern.compile("#([^#\\s]+)");
+    /** 清单：@清单名 */
+    private static final Pattern P_LIST = Pattern.compile("@([^@\\s]+)");
+    /** 标签：#标签名（一个任务可挂多个标签） */
+    private static final Pattern P_TAG = Pattern.compile("#([^#\\s]+)");
 
     /** 解析快速添加文本（以当天为基准日；测试请用带 today 参数的重载固定日期） */
     public static ParsedTask parse(String input) {
@@ -86,13 +94,14 @@ public final class SmartParseUtil {
      */
     public static ParsedTask parse(String input, LocalDate today) {
         if (input == null || input.isBlank()) {
-            return new ParsedTask("", null, null, null, false, "NONE", 1, null, false);
+            return new ParsedTask("", null, null, null, false, "NONE", 1, null, List.of(), false);
         }
         String text = input.trim();
         LocalDate due = null;
         boolean important = false;
         boolean myDay = false;
         String listName = null;
+        List<String> tagNames = new ArrayList<>();
         RepeatType repeat = RepeatType.NONE;
 
         // ---- 重复 ----
@@ -119,7 +128,17 @@ public final class SmartParseUtil {
         if ((m = find(P_IMPORTANT, text)) != null) { important = true; text = remove(text, m); }
         if ((m = find(P_MYDAY, text)) != null) { myDay = true; text = remove(text, m); }
 
-        // ---- 清单 #名称 ----
+        // ---- 标签 #标签名（可多个） ----
+        Matcher tagMatcher = P_TAG.matcher(text);
+        while (tagMatcher.find()) {
+            String name = tagMatcher.group(1).trim();
+            if (!name.isEmpty() && !tagNames.contains(name)) {
+                tagNames.add(name);
+            }
+        }
+        text = removeAll(text, P_TAG);
+
+        // ---- 清单 @清单名 ----
         if ((m = find(P_LIST, text)) != null) {
             listName = m.group(1).trim();
             text = remove(text, m);
@@ -202,6 +221,7 @@ public final class SmartParseUtil {
                 repeat.name(),
                 repeat == RepeatType.NONE ? 1 : 1,
                 listName,
+                List.copyOf(tagNames),
                 myDay);
     }
 
@@ -214,6 +234,11 @@ public final class SmartParseUtil {
     /** 从标题中剔除命中的语法片段（以空格占位，避免单词粘连） */
     private static String remove(String text, Matcher m) {
         return text.substring(0, m.start()) + " " + text.substring(m.end());
+    }
+
+    /** 从标题中剔除某个模式的所有匹配（用于可重复出现的语法，如多个 #标签） */
+    private static String removeAll(String text, Pattern p) {
+        return p.matcher(text).replaceAll(" ").replaceAll("\\s+", " ").trim();
     }
 
     /** 中文星期字转 DayOfWeek 序号（1=周一 … 7=周日，兼容数字写法） */
@@ -267,8 +292,11 @@ public final class SmartParseUtil {
         if (p.reminderAt() != null) sb.append("提醒 ").append(p.reminderAt()).append(" ");
         if (p.important()) sb.append("重要 ");
         if (p.myDay()) sb.append("我的一天 ");
-        if (!"NONE".equals(p.repeatType())) sb.append("重复 ").append(p.repeatType()).append(" ");
-        if (p.listName() != null) sb.append("清单 ").append(p.listName()).append(" ");
+if (!"NONE".equals(p.repeatType())) sb.append("重复 ").append(p.repeatType()).append(" ");
+        if (p.listName() != null) sb.append("清单 ").append(p.listName).append(" ");
+        if (p.tagNames() != null && !p.tagNames().isEmpty()) {
+            sb.append("标签 ").append(p.tagNames().stream().map(n -> "#" + n).toList()).append(" ");
+        }
         return sb.toString().trim();
     }
 }

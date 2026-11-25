@@ -139,6 +139,7 @@ fun CloudTodoApp(initialTaskId: String? = null) {
                             steps = detailSteps,
                             attachments = detailAttachments,
                             lists = mainState.lists,
+                            tags = mainState.tags,
                             viewModel = viewModel,
                             onBack = {
                                 viewModel.selectTask(null)

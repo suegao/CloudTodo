@@ -1,15 +1,19 @@
 package com.cloudtodo.entity;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -19,10 +23,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 任务（对应微软 To Do 的任务项）。
- * 支持：截止日期、任务起止时间、提醒时间、重要(星标)、我的一天、完成状态、重复规则、步骤子清单。
+ * 支持：截止日期、任务起止时间、提醒时间、重要(星标)、我的一天、完成状态、重复规则、步骤子清单、标签。
  */
 @Entity
 @Table(name = "todo_tasks", indexes = {
@@ -46,6 +52,19 @@ public class TodoTask extends BaseEntity {
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "list_id")
     private TodoList list;
+
+    /**
+     * 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个）。
+     *
+     * <p>用元素集合存成 {@code todo_task_tags(task_id, tag_id)} 关联表，
+     * 标签本身没有自身属性，引用随任务的 updatedAt 一起参与同步的 LWW 判定；
+     * 标签被软删除时引用保留，读取时按标签的 deleted 标记过滤。
+     */
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "todo_task_tags", joinColumns = @JoinColumn(name = "task_id"))
+    @Column(name = "tag_id", length = 36)
+    @Builder.Default
+    private List<String> tagIds = new ArrayList<>();
 
     /** 任务标题 */
     @Column(nullable = false)

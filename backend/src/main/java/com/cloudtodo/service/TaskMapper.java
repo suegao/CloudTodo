@@ -20,8 +20,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TaskMapper {
 
-    /** 任务实体转 DTO（内联步骤与附件数） */
-    public TaskDto toDto(TodoTask t, List<TaskStep> steps, int attachmentCount) {
+    /** 任务实体转 DTO（标签引用由调用方批量装载传入，避免逐个任务懒加载） */
+    public TaskDto toDto(TodoTask t, List<String> tagIds, List<TaskStep> steps, int attachmentCount) {
         return new TaskDto(
                 t.getId(),
                 t.getList() == null ? null : t.getList().getId(),
@@ -40,6 +40,7 @@ public class TaskMapper {
                 t.getRepeatType() == null ? "NONE" : t.getRepeatType().name(),
                 t.getRepeatInterval(),
                 t.getSortOrder(),
+                tagIds == null ? List.of() : List.copyOf(tagIds),
                 steps == null ? List.of() : steps.stream().map(this::toDto).toList(),
                 attachmentCount,
                 t.getCreatedAt(),
@@ -62,6 +63,12 @@ public class TaskMapper {
     public com.cloudtodo.dto.FolderDto toDto(com.cloudtodo.entity.Folder f) {
         return new com.cloudtodo.dto.FolderDto(f.getId(), f.getName(), f.getSortOrder(),
                 f.isDeleted(), f.getCreatedAt(), f.getUpdatedAt());
+    }
+
+    /** 标签实体转 DTO */
+    public com.cloudtodo.dto.TagDto toDto(com.cloudtodo.entity.Tag t) {
+        return new com.cloudtodo.dto.TagDto(t.getId(), t.getName(), t.isDeleted(),
+                t.getCreatedAt(), t.getUpdatedAt());
     }
 
     /** 计算重复任务的下一个截止日期 */
