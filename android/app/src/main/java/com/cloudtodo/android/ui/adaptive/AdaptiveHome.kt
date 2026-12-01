@@ -18,12 +18,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.screens.TaskDetailPane
 import com.cloudtodo.android.ui.screens.TaskListPane
+import com.cloudtodo.android.ui.screens.SettingsScreen
 
 /**
  * 宽屏根布局（折叠屏展开 / 平板）：
@@ -43,8 +47,14 @@ fun AdaptiveHome(
     fold: FoldState?,
     modifier: Modifier = Modifier,
     onLogout: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.mainState.collectAsState()
+    var showSettings by remember { mutableStateOf(false) }
+    if (showSettings) {
+        SettingsScreen(state = state, viewModel = viewModel, onBack = { showSettings = false }, onLogout = onLogout)
+        return
+    }
     val selectedId by viewModel.selectedId.collectAsState()
     val detailTask by viewModel.detailTask.collectAsState()
     val detailSteps by viewModel.detailSteps.collectAsState()
@@ -75,8 +85,9 @@ fun AdaptiveHome(
                 TopAppBarDefaults.windowInsets
             }
             if (selectedId != null) {
+                val displayedTask = detailTask.takeIf { it?.id == selectedId }
                 TaskDetailPane(
-                    task = detailTask,
+                    task = displayedTask,
                     steps = detailSteps,
                     attachments = detailAttachments,
                     lists = state.lists,
@@ -92,7 +103,6 @@ fun AdaptiveHome(
                 MyDayPane(
                     state = state,
                     myDayTasks = myDayTasks,
-                    selectedTaskId = selectedId,
                     viewModel = viewModel,
                     modifier = paneModifier,
                     contentWindowInsets = contentInsets,
@@ -119,6 +129,7 @@ fun AdaptiveHome(
                         viewModel.selectTask(if (id == selectedId) null else id)
                     },
                     onLogout = onLogout,
+                    onOpenSettings = { showSettings = true },
                 )
                 if (fold.thicknessDp > 0f) {
                     // 折痕本身留白，上下两个面板不跨过折痕
@@ -165,6 +176,7 @@ fun AdaptiveHome(
                         viewModel.selectTask(if (id == selectedId) null else id)
                     },
                     onLogout = onLogout,
+                    onOpenSettings = { showSettings = true },
                 )
                 if (hingeGapDp > 0f) {
                     // 折痕本身留白，两侧内容不跨过折痕

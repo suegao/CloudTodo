@@ -75,16 +75,21 @@ public class FolderService {
     public void delete(String id) {
         User user = currentUserService.get();
         log.info("删除分组(软删除) userId={} folderId={}", user.getId(), id);
-        Folder folder = getOwned(id);
+        delete(getOwned(id));
+    }
+
+    /** REST 与 sync 共用的分组删除语义。 */
+    @Transactional
+    public void delete(Folder folder) {
         folder.setDeleted(true);
         folderRepository.save(folder);
-        for (TodoList list : listRepository.findByUserIdAndDeletedFalseOrderByUpdatedAtDesc(user.getId())) {
-            if (id.equals(list.getFolderId())) {
-                list.setFolderId(null);
-                listRepository.save(list);
-            }
+        List<TodoList> lists = listRepository.findByUserIdAndFolderId(folder.getUser().getId(), folder.getId());
+        for (TodoList list : lists) {
+            list.setFolderId(null);
         }
-        log.info("删除分组完成 folderId={} name={}", folder.getId(), folder.getName());
+        listRepository.saveAll(lists);
+        log.info("删除分组完成 folderId={} name={} 解除清单引用 {} 条",
+                folder.getId(), folder.getName(), lists.size());
     }
 
     /** 按用户查找分组，不存在抛 404 */

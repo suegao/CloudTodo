@@ -12,9 +12,18 @@ import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.data.repository.SmartListCounts
+import com.cloudtodo.android.data.prefs.AppearanceMode
 import com.cloudtodo.android.data.prefs.SettingsStore
+import com.cloudtodo.android.data.remote.dto.SmartParseDto
+import com.cloudtodo.android.data.remote.ServerUrls
 import com.cloudtodo.android.domain.model.FilterSpec
+import com.cloudtodo.android.domain.model.SearchDateFilter
+import com.cloudtodo.android.domain.model.TaskDraft
 import com.cloudtodo.android.domain.model.TaskFilter
+import com.cloudtodo.android.domain.model.TaskPriority
+import com.cloudtodo.android.domain.model.effectivePriority
+import com.cloudtodo.android.domain.model.isHighPriority
+import com.cloudtodo.android.reminder.ReminderScheduler
 import com.cloudtodo.android.util.DateUtils
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -77,6 +86,10 @@ data class MainUiState(
     val message: String? = null,
     /** 当前 message 是否带「撤销」动作（软删除后可恢复） */
     val undoDelete: Boolean = false,
+    val selectionMode: Boolean = false,
+    val selectedTaskIds: Set<String> = emptySet(),
+    /** 宽屏概览栏请求打开完整添加对话框 */
+    val addRequest: Int = 0,
 )
 
 /**
@@ -187,12 +200,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** 本地排序（与 Web 端一致的排序选项） */
     private fun applySort(tasks: List<TaskEntity>): List<TaskEntity> {
         return when (_mainState.value.sortMode) {
-            SortMode.DUE -> tasks.sortedWith(compareBy({ it.dueDate == null }, { it.dueDate }))
-            SortMode.IMPORTANCE -> tasks.sortedByDescending { it.important }
+            SortMode.DUE -> tasks.sortedWith(compareBy({ it.dueDate == null }, { it.dueDate }, { it.dueTime ?: "99:99" }))
+            SortMode.IMPORTANCE -> tasks.sortedWith(
+                compareByDescending<TaskEntity> { it.isHighPriority }.thenByDescending { it.effectivePriority.ordinal },
+            )
             SortMode.ALPHA -> tasks.sortedBy { it.title }
             SortMode.CREATED -> tasks.sortedBy { it.createdAt }
-            SortMode.MANUAL -> tasks.sortedWith(compareBy({ it.sortOrder == null }, { it.sortOrder }))
-            SortMode.SMART -> tasks
+            SortMode.MANUAL -> tasks.sortedWith(compareBy({ it.sortOrder == null }, { it.sortOrder }, { it.id }))
+            SortMode.SMART -> tasks.sortedWith(
+                compareBy<TaskEntity> { it.completed }
+                    .thenByDescending { it.isHighPriority }
+                    .thenByDescending { it.effectivePriority.ordinal }
+                    .thenBy { it.dueDate ?: "9999-99-99" }
+                    .thenBy { it.dueTime ?: "99:99" }
+                    .thenBy { it.sortOrder ?: Double.MAX_VALUE }
+                    .thenBy { it.createdAt ?: "" }
+                    .thenBy { it.id },
+            )
         }
     }
 
@@ -220,13 +244,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         // 地址框留空 = 回落到官方云端（用户删掉自己填的自建地址即表示要回官方）
-        val baseUrl = s.baseUrl.trim().ifBlank { SettingsStore.DEFAULT_BASE_URL }
+        val normalized = runCatching { ServerUrls.normalize(s.baseUrl) }.getOrElse { e ->
+            _loginState.update { it.copy(error = e.message ?: "服务器地址格式不正确") }
+            return
+        }
         viewModelScope.launch {
             _loginState.update { it.copy(loading = true, error = null) }
             // 关键：登录/注册请求必须打到用户填写的地址——先同步切换并持久化，
             // 否则首次登录仍用启动时的默认地址，必然「网络不可达」
-            repo.setServerBaseUrl(baseUrl)
-            ServiceLocator.useBaseUrl(baseUrl)
+            try {
+                repo.setServerBaseUrl(normalized)
+                ServiceLocator.useBaseUrl(normalized)
+            } catch (e: Exception) {
+                _loginState.update { it.copy(loading = false, error = e.message ?: "服务器地址切换失败") }
+                return@launch
+            }
             val result = if (s.registerMode) {
                 repo.register(s.email, s.password, s.displayName)
             } else {
@@ -239,6 +271,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             if (result.isSuccess) {
+                ServiceLocator.settings.setAccount(s.email, s.displayName)
                 syncNow()
                 repo.storageType()?.let { t -> _mainState.update { st -> st.copy(storageType = t) } }
             }
@@ -253,19 +286,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFilter(filter: FilterSpec) {
         _filter.value = filter
+        _mainState.update { it.copy(selectionMode = false, selectedTaskIds = emptySet()) }
     }
 
     fun selectTask(id: String?) {
         _selectedId.value = id
     }
 
-    /** 搜索 */
+    /** 搜索标题与备注，并保留清单/标签/优先级/日期/完成状态筛选。 */
     fun search(keyword: String, includeCompleted: Boolean = false) {
         if (keyword.isBlank()) {
             setFilter(FilterSpec(TaskFilter.ALL))
         } else {
-            setFilter(FilterSpec(TaskFilter.SEARCH, keyword = keyword, includeCompleted = includeCompleted))
+            setFilter(
+                FilterSpec(
+                    filter = TaskFilter.SEARCH,
+                    keyword = keyword.trim(),
+                    includeCompleted = includeCompleted,
+                    searchListId = _filter.value.searchListId,
+                    searchTagId = _filter.value.searchTagId,
+                    searchPriority = _filter.value.searchPriority,
+                    searchDate = _filter.value.searchDate,
+                ),
+            )
         }
+    }
+
+    fun updateSearchFilters(
+        listId: String? = _filter.value.searchListId,
+        tagId: String? = _filter.value.searchTagId,
+        priority: TaskPriority? = _filter.value.searchPriority,
+        date: SearchDateFilter? = _filter.value.searchDate,
+    ) {
+        setFilter(_filter.value.copy(searchListId = listId, searchTagId = tagId, searchPriority = priority, searchDate = date))
     }
 
     /* ---------------- 任务操作 ---------------- */
@@ -301,7 +354,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun quickCreate(text: String) {
         if (text.isBlank()) return
         val spec = _filter.value
-        viewModelScope.launch {
+        launchRepo {
             repo.createTaskSmart(
                 text = text,
                 chosenListId = if (spec.filter == TaskFilter.LIST) spec.listId else null,
@@ -309,6 +362,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 myDay = if (spec.filter == TaskFilter.MY_DAY) DateUtils.today() else null,
             )
         }
+    }
+
+    fun parseSmart(text: String, onResult: (SmartParseDto) -> Unit) {
+        if (text.isBlank()) {
+            onResult(SmartParseDto())
+            return
+        }
+        viewModelScope.launch { onResult(repo.parseSmart(text)) }
+    }
+
+    /** 完整添加：所有字段与步骤先写 Room dirty。 */
+    fun createTask(draft: TaskDraft, steps: List<String> = emptyList(), tagNames: List<String> = emptyList()) {
+        if (draft.title.isBlank()) return
+        launchRepo {
+            val myDay = if (draft.myDayDate == null && _filter.value.filter == TaskFilter.MY_DAY) DateUtils.today() else draft.myDayDate
+            repo.saveTaskDraft(draft.copy(myDayDate = myDay), steps, tagNames = tagNames)
+        }
+    }
+
+    fun updateTask(draft: TaskDraft) {
+        if (draft.title.isBlank()) return
+        launchRepo { repo.updateTaskDraft(draft) }
     }
 
     /** 普通创建（支持日历点选预填起止时间） */
@@ -335,13 +410,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setTitle(id: String, title: String) = launchRepo { repo.setTitle(id, title) }
     fun setNotes(id: String, notes: String?) = launchRepo { repo.setNotes(id, notes) }
     fun setDueDate(id: String, due: String?) = launchRepo { repo.setDueDate(id, due) }
+    fun rescheduleTask(id: String, due: String?) = launchRepo { repo.rescheduleTask(id, due) }
     fun setDueTime(id: String, time: String?) = launchRepo { repo.setDueTime(id, time) }
     fun setDueEndTime(id: String, time: String?) = launchRepo { repo.setDueEndTime(id, time) }
     fun setReminder(id: String, reminder: String?) = launchRepo { repo.setReminder(id, reminder) }
     fun setImportant(id: String, important: Boolean) = launchRepo { repo.setImportant(id, important) }
+    fun setPriority(id: String, priority: TaskPriority) = launchRepo { repo.setPriority(id, priority) }
     fun setMyDay(id: String, myDay: String?) = launchRepo { repo.setMyDay(id, myDay) }
     fun setList(id: String, listId: String?) = launchRepo { repo.setList(id, listId) }
     fun setRepeat(id: String, repeatType: String, interval: Int) = launchRepo { repo.setRepeat(id, repeatType, interval) }
+    fun setRepeatRule(id: String, type: String, interval: Int, weekdays: String?, day: Int?, until: String?, count: Int?) =
+        launchRepo { repo.setRepeatRule(id, type, interval, weekdays, day, until, count) }
     fun setCompleted(id: String, completed: Boolean) = launchRepo { repo.setCompleted(id, completed) }
     fun deleteTask(id: String) {
         selectTask(null)
@@ -364,12 +443,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val ok = repo.deleteTaskPermanent(id)
             _mainState.update {
-                it.copy(message = if (ok) "已彻底删除" else "彻底删除失败（离线？），任务保留在回收站")
+                it.copy(message = if (ok) "已彻底删除" else "已从回收站隐藏，联网后将完成彻底清除")
             }
         }
     }
 
     fun clearCompleted() = launchRepo { repo.clearCompleted() }
+
+    /* ---------------- 批量选择（离线优先） ---------------- */
+
+    fun requestAddTask() = _mainState.update { it.copy(addRequest = it.addRequest + 1) }
+
+    fun enterSelectionMode() {
+        if (_filter.value.filter == TaskFilter.TRASH) {
+            _mainState.update { it.copy(message = "回收站请使用行内恢复或彻底删除") }
+            return
+        }
+        _mainState.update { it.copy(selectionMode = true, selectedTaskIds = emptySet()) }
+    }
+
+    fun exitSelectionMode() = _mainState.update { it.copy(selectionMode = false, selectedTaskIds = emptySet()) }
+
+    fun toggleTaskSelection(id: String) {
+        _mainState.update { state ->
+            val selected = state.selectedTaskIds.toMutableSet()
+            if (!selected.add(id)) selected.remove(id)
+            state.copy(selectedTaskIds = selected)
+        }
+    }
+
+    fun selectAllVisible() {
+        val ids = _mainState.value.tasks.map { it.id }.toSet()
+        _mainState.update {
+            it.copy(selectedTaskIds = if (it.selectedTaskIds.containsAll(ids)) emptySet() else ids)
+        }
+    }
+
+    fun batchTasks(action: String, listId: String? = null, tagIds: List<String> = emptyList(), priority: TaskPriority? = null) {
+        val ids = _mainState.value.selectedTaskIds.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repo.batchTasks(ids, action, listId, tagIds, priority)
+            _mainState.update {
+                it.copy(
+                    selectionMode = false,
+                    selectedTaskIds = emptySet(),
+                    message = "已更新 ${ids.size} 个任务，联网后自动同步",
+                )
+            }
+        }
+    }
+
+    fun moveTask(id: String, up: Boolean) {
+        val ids = _mainState.value.tasks.map { it.id }
+        viewModelScope.launch { repo.moveTask(id, ids, up) }
+    }
 
     /* ---------------- 清单 / 分组 ---------------- */
 
@@ -436,20 +564,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /* ---------------- 同步 ---------------- */
 
     fun syncNow() {
+        if (_mainState.value.syncing) return
         viewModelScope.launch {
             _mainState.update { it.copy(syncing = true) }
             val result = repo.sync()
+            val text = if (result.ok) {
+                "已同步 ${DateUtils.formatClock()}" +
+                    (if (result.conflicts > 0) "（${result.conflicts} 个冲突已按服务端解决）" else "")
+            } else {
+                "同步失败: ${result.error ?: "网络不可达"}"
+            }
+            if (result.ok) ServiceLocator.settings.setLastSync(text)
             _mainState.update {
                 it.copy(
                     syncing = false,
-                    lastSyncText = if (result.ok) {
-                        "已同步 ${DateUtils.formatClock()}" +
-                            (if (result.conflicts > 0) "（${result.conflicts} 个冲突已按服务端解决）" else "")
-                    } else {
-                        "同步失败: ${result.error ?: "网络不可达"}"
-                    },
-                    message = if (!result.ok) "同步失败: ${result.error ?: "网络不可达"}" else it.message,
+                    lastSyncText = text,
+                    message = if (!result.ok) text else it.message,
                 )
+            }
+        }
+    }
+
+    /* ---------------- 设置 ---------------- */
+
+    fun setAppearance(mode: AppearanceMode) {
+        viewModelScope.launch { ServiceLocator.settings.setAppearance(mode) }
+    }
+
+    fun setFontScale(scale: Float) {
+        viewModelScope.launch { ServiceLocator.settings.setFontScale(scale) }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { ReminderScheduler.setNotificationsEnabled(getApplication(), enabled) }
+    }
+
+    fun saveServer(url: String) {
+        val normalized = runCatching { ServerUrls.normalize(url) }.getOrElse { e ->
+            _mainState.update { it.copy(message = e.message ?: "服务器地址格式不正确") }
+            return
+        }
+        viewModelScope.launch {
+            val changed = repo.setServerBaseUrl(normalized)
+            ServiceLocator.useBaseUrl(normalized)
+            _mainState.update {
+                it.copy(message = if (changed) "已切换服务器，本地数据已清空，请重新登录" else "服务器地址未变化，本地数据已保留")
             }
         }
     }
@@ -457,6 +616,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun consumeMessage() = _mainState.update { it.copy(message = null, undoDelete = false) }
 
     private fun launchRepo(block: suspend () -> Unit) {
-        viewModelScope.launch { block() }
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _mainState.update { it.copy(message = e.message ?: "操作失败") }
+            }
+        }
     }
 }

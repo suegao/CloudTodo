@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -34,30 +36,20 @@ import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.domain.model.MyDayStats
 import com.cloudtodo.android.ui.MainUiState
 import com.cloudtodo.android.ui.MainViewModel
-import com.cloudtodo.android.ui.screens.GroupHeader
-import com.cloudtodo.android.ui.screens.TaskRow
 import com.cloudtodo.android.util.DateUtils
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * 「我的一天」面板（宽屏右栏，折叠屏展开 / 平板未选中任务时展示）。
- *
- * 结构（对齐 docs/prototype/android 原型）：
- * - 今日进度卡：完成 X / 共 Y + 进度条 + 剩余待办提示
- * - 待完成：今日未完成任务（勾选完成、点击打开详情）
- * - 建议：重要或今天截止但未加入我的一天，一键加入（中栏已在「我的一天」视图时由调用方隐藏）
- * - 已完成 (N)：今日完成任务分组收纳
- *
- * 数据来自 [MainViewModel.myDayTasks]（今日任务全集，含已完成）。
+ * 宽屏未选中任务时的右栏：只展示今日进度、建议与添加入口，
+ * 不再复制中间列表的任务，避免同一任务出现两次。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyDayPane(
     state: MainUiState,
     myDayTasks: List<TaskEntity>,
-    selectedTaskId: String?,
     viewModel: MainViewModel,
     modifier: Modifier = Modifier,
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
@@ -65,7 +57,6 @@ fun MyDayPane(
     showSuggestions: Boolean = true,
 ) {
     val stats = remember(myDayTasks) { MyDayStats.of(myDayTasks, DateUtils.today()) }
-
     Scaffold(
         modifier = modifier,
         contentWindowInsets = contentWindowInsets,
@@ -75,143 +66,61 @@ fun MyDayPane(
                 title = {
                     Column {
                         Text("☀ 我的一天")
-                        Text(
-                            text = todayLabel(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Text(todayLabel(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                },
+                actions = {
+                    TextButton(onClick = viewModel::requestAddTask) { Text("添加") }
                 },
             )
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
+            modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 今日进度卡
-            item(key = "progress") {
-                MyDayProgressCard(stats)
-            }
-
-            if (stats.pending.isEmpty() && stats.completed.isEmpty()) {
-                item(key = "empty") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("☀", style = MaterialTheme.typography.displayLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "今天还没有任务\n在中间列表添加，或从下方建议加入",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            item(key = "progress") { MyDayProgressCard(stats) }
+            item(key = "add") {
+                FilledTonalButton(onClick = viewModel::requestAddTask, modifier = Modifier.fillMaxWidth()) {
+                    Text("＋ 添加今天的任务")
                 }
             }
-
-            // 待完成
-            if (stats.pending.isNotEmpty()) {
-                item(key = "pending-header") { GroupHeader("待完成") }
-                items(stats.pending, key = { it.id }) { task ->
-                    TaskRow(
-                        task = task,
-                        inTrash = false,
-                        tags = state.tags,
-                        selected = task.id == selectedTaskId,
-                        onToggleComplete = { viewModel.setCompleted(task.id, !task.completed) },
-                        onToggleImportant = { viewModel.setImportant(task.id, !task.important) },
-                        onDelete = { viewModel.deleteTask(task.id) },
-                        onRestore = {},
-                        onPermanentDelete = {},
-                        onClick = { viewModel.selectTask(task.id) },
-                    )
-                }
-            }
-
-            // 建议（中栏正处于「我的一天」视图时不重复展示）
             if (showSuggestions && state.suggestions.isNotEmpty()) {
                 item(key = "suggest") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                "💡 建议（重要或今天截止的任务）",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(4.dp))
+                        Column(Modifier.padding(12.dp)) {
+                            Text("💡 建议 · 重要或今天截止", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(6.dp))
                             state.suggestions.take(5).forEach { task ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = (if (task.important) "⭐ " else "") + task.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(task.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     if (!task.dueDate.isNullOrBlank()) {
-                                        Text(
-                                            text = DateUtils.formatDue(task.dueDate),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (DateUtils.isOverdue(task.dueDate)) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.primary
-                                            },
-                                        )
-                                        Spacer(Modifier.width(8.dp))
+                                        Text(DateUtils.formatDue(task.dueDate), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(6.dp))
                                     }
-                                    TextButton(onClick = {
-                                        viewModel.setMyDay(task.id, DateUtils.today())
-                                    }) { Text("＋ 加入") }
+                                    TextButton(onClick = { viewModel.setMyDay(task.id, DateUtils.today()) }) { Text("＋ 加入") }
                                 }
                             }
                         }
                     }
                 }
             }
-
-            // 已完成分组
-            if (stats.completed.isNotEmpty()) {
-                item(key = "completed-header") {
-                    GroupHeader("已完成 (${stats.completed.size})")
-                }
-                items(stats.completed, key = { it.id }) { task ->
-                    TaskRow(
-                        task = task,
-                        inTrash = false,
-                        tags = state.tags,
-                        selected = task.id == selectedTaskId,
-                        onToggleComplete = { viewModel.setCompleted(task.id, !task.completed) },
-                        onToggleImportant = { viewModel.setImportant(task.id, !task.important) },
-                        onDelete = { viewModel.deleteTask(task.id) },
-                        onRestore = {},
-                        onPermanentDelete = {},
-                        onClick = { viewModel.selectTask(task.id) },
-                    )
+            if (stats.total == 0) {
+                item(key = "empty") {
+                    Column(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("☀", style = MaterialTheme.typography.displaySmall)
+                        Text("今天还没有安排任务", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
     }
 }
 
-/** 今日进度卡：完成数 / 总数 + 进度条 + 剩余提示 */
 @Composable
 private fun MyDayProgressCard(stats: MyDayStats) {
     val fraction = if (stats.total > 0) stats.completedCount.toFloat() / stats.total else 0f
@@ -220,31 +129,23 @@ private fun MyDayProgressCard(stats: MyDayStats) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("今日进度", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${stats.completedCount} / ${stats.total}",
-                    style = MaterialTheme.typography.titleSmall,
-                )
+                Text("${stats.completedCount} / ${stats.total}", style = MaterialTheme.typography.titleSmall)
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp),
+                modifier = Modifier.fillMaxWidth().height(6.dp),
                 color = MaterialTheme.colorScheme.tertiary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = when {
+                when {
                     stats.total == 0 -> "今天还没有安排任务"
-                    stats.pendingCount == 0 -> "今天的任务都完成了 🎉"
+                    stats.pendingCount == 0 -> "今天的任务都完成了"
                     stats.overdueCount > 0 -> "还有 ${stats.pendingCount} 个任务待完成，${stats.overdueCount} 个已逾期"
                     else -> "还有 ${stats.pendingCount} 个任务待完成"
                 },
@@ -255,7 +156,6 @@ private fun MyDayProgressCard(stats: MyDayStats) {
     }
 }
 
-/** 顶栏日期副标题：11月25日 周三 */
 private fun todayLabel(today: String = DateUtils.today()): String {
     val date = runCatching { LocalDate.parse(today) }.getOrNull() ?: return today
     val week = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)

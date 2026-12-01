@@ -29,9 +29,13 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE dirty = 1")
     suspend fun dirtyTasks(): List<TaskEntity>
 
-    /** 未过期且未完成的提醒（开机/同步后重排闹钟用） */
-    @Query("SELECT * FROM tasks WHERE deleted = 0 AND completed = 0 AND reminderAt IS NOT NULL AND reminderAt > :now")
-    suspend fun futureReminders(now: String): List<TaskEntity>
+    /** 所有已知任务，用于远程清空 reminderAt 后也能取消旧闹钟。 */
+    @Query("SELECT * FROM tasks")
+    suspend fun reminderTasks(): List<TaskEntity>
+
+    /** 所有有效提醒（时区/ISO 格式差异在 ReminderScheduler 中按毫秒精确过滤） */
+    @Query("SELECT * FROM tasks WHERE deleted = 0 AND purged = 0 AND completed = 0 AND reminderAt IS NOT NULL")
+    suspend fun futureReminders(): List<TaskEntity>
 
     @Upsert
     suspend fun upsert(task: TaskEntity)
@@ -39,9 +43,9 @@ interface TaskDao {
     @Upsert
     suspend fun upsertAll(tasks: List<TaskEntity>)
 
-    /** 推送成功后清除脏标记 */
-    @Query("UPDATE tasks SET dirty = 0 WHERE id IN (:ids)")
-    suspend fun markClean(ids: List<String>)
+    /** 推送成功后按推送时版本条件清脏，避免清掉请求期间的新编辑。 */
+    @Query("UPDATE tasks SET dirty = 0 WHERE id = :id AND updatedAt IS :updatedAt")
+    suspend fun markCleanIfUpdatedAt(id: String, updatedAt: String?)
 
     /** 彻底清除：本地物理删除单条（服务端保留软删记录） */
     @Query("DELETE FROM tasks WHERE id = :id")

@@ -29,8 +29,8 @@ interface StepDao {
     @Upsert
     suspend fun upsertAll(steps: List<StepEntity>)
 
-    @Query("UPDATE steps SET dirty = 0 WHERE id IN (:ids)")
-    suspend fun markClean(ids: List<String>)
+    @Query("UPDATE steps SET dirty = 0 WHERE id = :id AND updatedAt IS :updatedAt")
+    suspend fun markCleanIfUpdatedAt(id: String, updatedAt: String?)
 
     @Query("DELETE FROM steps")
     suspend fun deleteAll()

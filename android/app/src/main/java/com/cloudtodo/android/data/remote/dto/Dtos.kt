@@ -98,14 +98,21 @@ data class TaskDto(
     val dueEndTime: String? = null,
     val reminderAt: String? = null,
     val important: Boolean = false,
+    val priority: String = "NONE",
     val myDayDate: String? = null,
     val completed: Boolean = false,
     val repeatType: String? = "NONE",
     val repeatInterval: Int = 1,
+    val repeatWeekdays: String? = null,
+    val repeatDayOfMonth: Int? = null,
+    val repeatUntil: String? = null,
+    val repeatCount: Int? = null,
+    val repeatOccurrence: Int? = null,
     val sortOrder: Double? = null,
     /** 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个） */
     val tagIds: List<String> = emptyList(),
     val deleted: Boolean = false,
+    val purged: Boolean = false,
     val attachmentCount: Int = 0,
     /** 详情/创建响应内联步骤；同步协议不含此字段 */
     val steps: List<StepDto> = emptyList(),
@@ -141,10 +148,39 @@ data class SmartParseDto(
     val important: Boolean = false,
     val repeatType: String? = null,
     val repeatInterval: Int = 1,
+    val repeatWeekdays: String? = null,
+    val repeatDayOfMonth: Int? = null,
+    val repeatUntil: String? = null,
+    val repeatCount: Int? = null,
+    val repeatOccurrence: Int? = null,
+    val priority: String? = null,
     val listName: String? = null,
     /** "#标签名" 命中的标签名称列表（可多个） */
     val tagNames: List<String> = emptyList(),
     val myDay: Boolean = false,
+    /** 新服务端返回；旧返回为空时由本地解析器补齐预览 tokens */
+    val tokens: List<SmartTokenDto> = emptyList(),
+)
+
+@Serializable
+data class SmartTokenDto(
+    val type: String = "",
+    val raw: String = "",
+    val start: Int = -1,
+    val end: Int = -1,
+    val value: kotlinx.serialization.json.JsonElement? = null,
+    val label: String? = null,
+)
+
+/* ---------------- 批量操作 ---------------- */
+
+@Serializable
+data class BatchTaskRequest(
+    val ids: List<String>,
+    val action: String,
+    val listId: String? = null,
+    val tagIds: List<String>? = null,
+    val priority: String? = null,
 )
 
 /* ---------------- 多端同步 ---------------- */

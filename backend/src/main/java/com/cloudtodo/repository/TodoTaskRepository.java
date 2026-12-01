@@ -1,8 +1,12 @@
 package com.cloudtodo.repository;
 
+import com.cloudtodo.entity.Priority;
 import com.cloudtodo.entity.TodoTask;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -24,20 +28,37 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
             where t.user.id = :userId and t.deleted = false
               and (:listId is null or t.list.id = :listId)
               and (:tagId is null or exists (select 1 from TodoTask t2 join t2.tagIds tg where t2 = t and tg = :tagId))
+              and (:priority is null or t.priority = :priority)
               and (:importantOnly = false or t.important = true)
               and (:myDayOnly = false or (t.myDayDate = :today or (t.dueDate is not null and t.dueDate <= :today)))
               and (:plannedOnly = false or t.dueDate is not null)
               and (:completed is null or t.completed = :completed)
-              and (:keyword is null or lower(t.title) like lower(concat('%', :keyword, '%')))
+              and (:from is null or t.dueDate >= :from)
+              and (:to is null or t.dueDate <= :to)
+              and (:keyword is null or lower(t.title) like lower(concat('%', :keyword, '%')) escape '!'
+                   or (t.notes is not null and lower(t.notes) like lower(concat('%', :keyword, '%')) escape '!'))
             order by t.completed asc, t.important desc,
                      t.dueDate asc nulls last,
                      coalesce(t.sortOrder, 1000000.0) asc, t.createdAt asc
             """)
-    List<TodoTask> findForView(String userId, String listId, String tagId, boolean importantOnly, boolean myDayOnly,
-                               boolean plannedOnly, Boolean completed, LocalDate today, String keyword);
+    List<TodoTask> findForView(String userId, String listId, String tagId, Priority priority,
+                               boolean importantOnly, boolean myDayOnly,
+                               boolean plannedOnly, Boolean completed, LocalDate from, LocalDate to,
+                               LocalDate today, String keyword);
 
     /** 按 id + 所属用户精确查找（权限校验一体完成，查不到或非本人都返回 empty） */
     Optional<TodoTask> findByIdAndUserId(String id, String userId);
+
+    /** 悲观锁读取任务行，供完成态转换与 sync LWW 更新使用 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TodoTask t where t.id = :id")
+    Optional<TodoTask> findByIdForUpdate(@Param("id") String id);
+
+    /** 同一重复来源最多允许一个下一次任务 */
+    boolean existsByRepeatSourceId(String repeatSourceId);
+
+    /** 查询某一来源生成的下一次任务（测试与幂等校验） */
+    List<TodoTask> findByRepeatSourceId(String repeatSourceId);
 
     /** 回收站：已删除且未彻底清除的任务 */
     List<TodoTask> findByUserIdAndDeletedTrueAndPurgedFalseOrderByUpdatedAtDesc(String userId);
@@ -55,9 +76,27 @@ public interface TodoTaskRepository extends JpaRepository<TodoTask, String> {
     /** 增量同步：updatedAt 晚于 since 的全部任务（含软删除，客户端据此同步删除） */
     List<TodoTask> findByUserIdAndUpdatedAtAfter(String userId, Instant since);
 
-    /** 日历视图：截止日期落在 [from, to] 区间内的任务（含已完成，按日期+开始时间+创建时间排序） */
-    List<TodoTask> findByUserIdAndDeletedFalseAndDueDateBetweenOrderByDueDateAscDueTimeAscCreatedAtAsc(
-            String userId, LocalDate from, LocalDate to);
+    /** 日历视图：截止日期落在 [from, to] 区间内，并应用清单/标签/优先级/关键字/完成状态过滤 */
+    @Query("""
+            select t from TodoTask t
+            where t.user.id = :userId and t.deleted = false
+              and t.dueDate between :from and :to
+              and (:listId is null or t.list.id = :listId)
+              and (:tagId is null or exists (select 1 from TodoTask t2 join t2.tagIds tg where t2 = t and tg = :tagId))
+              and (:priority is null or t.priority = :priority)
+              and (:completed is null or t.completed = :completed)
+              and (:keyword is null or lower(t.title) like lower(concat('%', :keyword, '%')) escape '!'
+                   or (t.notes is not null and lower(t.notes) like lower(concat('%', :keyword, '%')) escape '!'))
+            order by t.dueDate asc, t.dueTime asc nulls last, t.createdAt asc
+            """)
+    List<TodoTask> findForCalendar(String userId, LocalDate from, LocalDate to, String listId,
+                                   String tagId, Priority priority, Boolean completed, String keyword);
+
+    /** 批量操作用：当前用户未删除的任务 */
+    List<TodoTask> findByUserIdAndIdInAndDeletedFalse(String userId, List<String> ids);
+
+    /** 删除清单时解除其全部任务引用（含已删除记录，保证同步快照一致） */
+    List<TodoTask> findByUserIdAndListId(String userId, String listId);
 
     /** 已完成任务视图（“已完成”列表） */
     List<TodoTask> findByUserIdAndCompletedTrueAndDeletedFalseOrderByCompletedAtDesc(String userId);

@@ -25,12 +25,21 @@ data class TaskEntity(
     /** 任务结束时间（HH:mm），需晚于开始时间 */
     val dueEndTime: String? = null,
     val reminderAt: String? = null,
+    /** 旧协议兼容字段；HIGH 优先级同步为 true */
     val important: Boolean = false,
+    /** NONE | LOW | MEDIUM | HIGH */
+    val priority: String = "NONE",
     val myDayDate: String? = null,
     val completed: Boolean = false,
     /** NONE | DAILY | WEEKLY | MONTHLY | YEARLY */
     val repeatType: String = "NONE",
     val repeatInterval: Int = 1,
+    /** 自定义周重复，周一=1 … 周日=7，逗号分隔 */
+    val repeatWeekdays: String? = null,
+    val repeatDayOfMonth: Int? = null,
+    val repeatUntil: String? = null,
+    val repeatCount: Int? = null,
+    val repeatOccurrence: Int? = null,
     val sortOrder: Double? = null,
     /** 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个） */
     val tagIds: List<String> = emptyList(),

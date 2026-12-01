@@ -12,6 +12,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -34,7 +35,10 @@ import java.util.List;
 @Table(name = "todo_tasks", indexes = {
         @Index(columnList = "user_id, updated_at"),
         @Index(columnList = "user_id, completed"),
-        @Index(columnList = "user_id, important")
+        @Index(columnList = "user_id, important"),
+        @Index(columnList = "user_id, priority")
+}, uniqueConstraints = {
+        @UniqueConstraint(name = "uk_todo_tasks_repeat_source_id", columnNames = "repeat_source_id")
 })
 @Getter
 @Setter
@@ -86,9 +90,15 @@ public class TodoTask extends BaseEntity {
     /** 提醒时间（本地日期时间） */
     private LocalDateTime reminderAt;
 
-    /** 重要（星标） */
+    /** 重要（星标），由 priority=HIGH 派生并保持兼容 */
     @Column(nullable = false)
     private boolean important;
+
+    /** 任务优先级（字符串存储） */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16, columnDefinition = "varchar(16) default 'NONE' not null")
+    @Builder.Default
+    private Priority priority = Priority.NONE;
 
     /** 加入“我的一天”的日期；为 null 表示不在我的一天中 */
     private LocalDate myDayDate;
@@ -109,6 +119,28 @@ public class TodoTask extends BaseEntity {
     @Column(nullable = false)
     private int repeatInterval;
 
+    /** 自定义重复星期（逗号分隔 ISO 星期 1=周一 ... 7=周日），空表示按旧周期规则 */
+    @Column(length = 32)
+    private String repeatWeekdays;
+
+    /** 每月指定日（1-31），空表示沿用截止日期所在日 */
+    private Integer repeatDayOfMonth;
+
+    /** 重复结束日期（含当天），空表示不限制 */
+    private LocalDate repeatUntil;
+
+    /** 重复总出现次数（含当前这一次），空表示不限制 */
+    private Integer repeatCount;
+
+    /** 当前第几次出现，从 1 开始 */
+    @Column(nullable = false, columnDefinition = "integer default 1 not null")
+    @Builder.Default
+    private int repeatOccurrence = 1;
+
+    /** 生成当前任务的来源任务 id；同一来源最多生成一次，用于完成幂等 */
+    @Column(length = 36)
+    private String repeatSourceId;
+
     /** 手动排序权重 */
     private Double sortOrder;
 
@@ -118,11 +150,17 @@ public class TodoTask extends BaseEntity {
 
     @PrePersist
     void prePersistDefaults() {
+        if (priority == null) {
+            priority = Priority.NONE;
+        }
         if (repeatType == null) {
             repeatType = RepeatType.NONE;
         }
         if (repeatInterval <= 0) {
             repeatInterval = 1;
+        }
+        if (repeatOccurrence <= 0) {
+            repeatOccurrence = 1;
         }
     }
 }

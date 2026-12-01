@@ -38,7 +38,9 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | GET | `/api/lists` | 我的清单（不含已删除） |
 | POST | `/api/lists` | 新建 `{name, folderId?, color?, icon?}` |
 | PUT | `/api/lists/{id}` | 更新 `{name, folderId?, color?, icon?}`（全量覆盖） |
-| DELETE | `/api/lists/{id}` | 删除（软删除，同步传播） |
+| DELETE | `/api/lists/{id}` | 删除（软删除，同步传播；任务保留但 `listId` 置空） |
+
+清单 `color` 仅允许 `null`/空字符串/`#RGB`/`#RRGGBB`（3 或 6 位十六进制）；REST 非法值返回 400，sync 非法值进入 `conflicts`，不会写入数据库。
 
 ## 分组（文件夹）
 
@@ -47,7 +49,7 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | GET | `/api/folders` | 我的分组 |
 | POST | `/api/folders` | 新建 `{name, sortOrder?}` |
 | PUT | `/api/folders/{id}` | 重命名 `{name, sortOrder?}` |
-| DELETE | `/api/folders/{id}` | 删除分组（组内清单变为未分组，不删除清单） |
+| DELETE | `/api/folders/{id}` | 删除分组（组内清单变为未分组，不删除清单；REST 与 sync 语义一致） |
 
 ## 标签
 
@@ -64,7 +66,7 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/tasks?view=&listId=&tagId=&q=&completed=&from=&to=` | 任务查询（`view=calendar` 需 `from`/`to`；`tagId` 按标签过滤） |
+| GET | `/api/tasks?view=&listId=&tagId=&priority=&q=&completed=&from=&to=` | 任务查询（`view=calendar` 需 `from`/`to`；`q` 搜索标题和备注，`%`/`_`/`!` 按字面匹配；支持清单、标签、优先级、日期范围、完成状态过滤） |
 | POST | `/api/tasks` | 创建 |
 | GET | `/api/tasks/{id}` | 详情 |
 | PUT | `/api/tasks/{id}` | 更新（全量字段） |
@@ -75,11 +77,14 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | DELETE | `/api/tasks/{id}/permanent` | 彻底清除（标记清除：任务/步骤/附件记录软删除保留，附件物理文件删除；任务移出回收站且不可恢复） |
 | POST | `/api/tasks/{id}/my-day?date=` | 加入我的一天（默认今天） |
 | DELETE | `/api/tasks/{id}/my-day` | 移出我的一天 |
-| PUT | `/api/tasks/reorder` | 手动排序 `[id, ...]` |
+| PUT | `/api/tasks/reorder` | 手动排序 `[id, ...]`，严格按传入顺序写入 `sortOrder` |
+| POST | `/api/tasks/batch` | 批量操作，见下方「批量操作」 |
 | DELETE | `/api/tasks/completed` | 清除已完成 |
 | GET | `/api/tasks/suggestions` | 我的一天“建议”（重要或截止已到且未加入） |
 
-`view` 取值：`myday`（我的一天）/ `important`（重要）/ `planned`（已计划）/ `all`（所有）/ `completed`（已完成）/ `trash`（回收站）/ `calendar`（日历区间，需 `from`+`to`，YYYY-MM-DD 闭区间，含已完成，按截止日期+任务时间排序）。
+`view` 取值：`myday`（我的一天）/ `important`（重要）/ `planned`（已计划）/ `all`（所有）/ `completed`（已完成）/ `trash`（回收站，仅 `deleted=true && purged=false`）/ `calendar`（日历区间，需 `from`+`to`，YYYY-MM-DD 闭区间）。日历视图同样尊重 `listId`、`tagId`、`q`、`priority`、`completed`；未传 `completed` 时包含已完成。
+
+默认 `sort=smart`，排序依次为：未完成优先 → 我的一天/今日到期/逾期 → 优先级降序 → `dueDate`（空最后）→ `createdAt`。其他可选值：`due`、`importance`、`alpha`、`created`、`manual`。日历视图未传 `sort` 时按截止日期、任务时间、创建时间排序。
 
 任务字段：
 
@@ -94,21 +99,71 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
   "dueEndTime": "17:00",
   "reminderAt": "2026-11-19T09:00",
   "important": false,
+  "priority": "NONE | LOW | MEDIUM | HIGH",
   "myDayDate": "2026-11-19",
   "completed": false,
+  "deleted": false,
+  "purged": false,
   "repeatType": "NONE | DAILY | WEEKLY | MONTHLY | YEARLY",
   "repeatInterval": 1,
+  "repeatWeekdays": "1,3,5",
+  "repeatDayOfMonth": 31,
+  "repeatUntil": "2026-12-31",
+  "repeatCount": 12,
+  "repeatOccurrence": 1,
   "sortOrder": 10.0,
   "tagIds": ["标签 id", "可多个"],
-  "steps": [{ "id": "可选", "title": "步骤", "completed": false, "sortOrder": 0 }]
+  "steps": [{ "id": "可选", "title": "步骤", "completed": false, "deleted": false, "sortOrder": 0 }]
 }
 ```
 
+- `priority`：`NONE/LOW/MEDIUM/HIGH`，数据库字符串存储，默认 `NONE`。
+- `important` 为兼容/派生字段：`priority=HIGH` 时恒为 `true`；未提供 `priority` 且旧字段 `important=true` 时按 `HIGH`；一旦提供 `priority`，以它为准并同步 `important`。
+- `repeatWeekdays`：逗号分隔 ISO 星期数字 `1=周一 ... 7=周日`，可空；`repeatDayOfMonth` 为每月指定日 `1-31`，可空。
+- `repeatUntil`：重复结束日期（含当天），可空；`repeatCount`：总出现次数（含当前这一次），可空；`repeatOccurrence`：当前第几次，从 `1` 开始，默认 `1`。
+- `purged`：彻底清除标记。回收站和同步客户端按 `deleted && !purged` 过滤；已清除记录仍参与同步，但不可恢复或复活。
 - `dueTime`/`dueEndTime`：任务时间（HH:mm，结束需晚于开始，服务端不强制校验）。`dueTime` 空 = 全天任务；二者独立于 `reminderAt`（提醒时刻，到点通知用）。创建/更新传 null 即清除。
 - `tagIds`：任务关联的标签 id 列表（全量替换语义）。创建/更新传 null 表示不修改标签，传空数组表示清空所有标签；引用不属于当前用户或不存在的标签返回 404。
-- 时间字段入参为宽松字符串（"15:00" / "15:00:00"），响应输出 `HH:mm`。
+- 除 `repeatUntil` 外，日期字段入参为宽松字符串（"2026-11-19" / "2026-11-19T09:00"）；`repeatUntil` 使用 ISO 日期 `YYYY-MM-DD`。时间字段入参为宽松字符串（"15:00" / "15:00:00"），响应输出 `HH:mm`。
 
-响应为 `TaskDto`，内联 `steps` 与 `attachmentCount`，并包含 `createdAt/updatedAt/deleted`。
+响应为 `TaskDto`，内联 `steps` 与 `attachmentCount`，并包含 `createdAt/updatedAt/deleted/purged` 及上述优先级、重复字段。
+
+### 重复规则
+
+- 未提供新重复字段时，回退旧 `repeatType + repeatInterval` 规则。
+- `WEEKDAYS` 是兼容别名，REST 与 sync 都统一映射为 `repeatType=DAILY`、`repeatWeekdays=1,2,3,4,5`。
+- `DAILY`：默认每 `repeatInterval` 天；`repeatWeekdays=1,2,3,4,5` 表示工作日，指定星期时按周周期推进。
+- `WEEKLY`：未指定星期时每 `repeatInterval` 周；指定 `repeatWeekdays` 时按每周指定星期推进。
+- `MONTHLY`：使用 `repeatDayOfMonth`；未指定则沿用截止日期所在日。目标月份没有该日时取月末。
+- `YEARLY`：沿用截止日期的月、日；闰日次年不存在时取 2 月 28 日。
+- 月/年重复首次生成下一次时会把原日号固化到 `repeatDayOfMonth`，避免 `31 -> 28 -> 28` 或闰日 `29 -> 28 -> 28` 漂移；后续闰年会恢复 2 月 29 日。
+- 完成态转换（REST create/complete、PUT update、sync push）共用同一服务，只生成下一次出现，不补生成所有错过项；`repeatUntil` 或 `repeatCount` 达到结束条件后不再生成。
+- 完成幂等由任务行悲观锁、内部 `repeatSourceId` 唯一约束/存在性校验共同保证；并发 complete/sync 以及 `complete -> reopen -> complete` 都不会重复生成。`repeatSourceId` 是服务端内部字段，不进入 DTO/sync 协议。
+- 下一次任务重置步骤完成状态，`repeatOccurrence + 1`，提醒按相对原截止日期的偏移平移到下一次。
+
+重复字段 null 语义：
+
+- REST PUT 为全量覆盖：`repeatWeekdays/repeatDayOfMonth/repeatUntil/repeatCount` 传 null 表示清除；`repeatOccurrence` 缺失/null 按 `1`；`repeatType` 缺失/null 为 `NONE`，`repeatInterval` 缺失/null/<=0 按 `1`。
+- sync 对已有未删除任务：`repeatOccurrence` 缺失/null 保留原值，新建任务默认 `1`；`repeatWeekdays/repeatDayOfMonth/repeatUntil/repeatCount` 传 null 表示清除并分别回退旧日期规则/取消结束限制；`repeatType` 缺失/null 为 `NONE`，`repeatInterval` 缺失/null/<=0 按 `1`。`WEEKDAYS` 别名优先强制标准工作日星期。
+
+### 批量操作
+
+```
+POST /api/tasks/batch
+{
+  "ids": ["任务 id", "可多个"],
+  "action": "COMPLETE | REOPEN | DELETE | MOVE | ADD_TAG | REMOVE_TAG | SET_PRIORITY",
+  "listId": "MOVE 可选；null 表示移到未归类",
+  "tagIds": ["ADD_TAG / REMOVE_TAG 使用"],
+  "priority": "SET_PRIORITY 必填"
+}
+```
+
+返回 `{ok: true, count: 实际处理条数}`。只处理当前用户未删除的任务；未知 id 和其他用户 id 被忽略。重复任务 `COMPLETE` 与单个完成共用重复服务，只生成下一次。
+
+### 删除级联语义
+
+REST 与 sync 保持一致：删除分组时把其清单的 `folderId` 置空；删除清单时把其任务的 `listId` 置空。相关实体通过 JPA auditing 更新 `updatedAt`，可被后续 sync pull 拉取。
 
 ### 快速添加智能语法
 
@@ -138,6 +193,8 @@ POST /api/tasks/parse-smart   { "text": "明天下午3点开会 #工作 @项目�
 | POST | `/api/tasks/{taskId}/steps` | 新增步骤 `{title, completed?, sortOrder?}` |
 | PUT | `/api/steps/{id}` | 更新步骤 |
 | DELETE | `/api/steps/{id}` | 删除步骤（软删除） |
+
+`StepDto` 包含 `deleted`；sync pull 的顶层 `steps[]` 与任务内联 `steps[]` 都会返回该标记。已彻底清除（`purged=true`）的任务不能新增、修改或经 sync 激活步骤，也不能上传附件；相关写入返回 404 或进入 `conflicts`。
 
 ## 附件（本地存储 / MinIO 对象存储）
 
@@ -172,23 +229,31 @@ POST /api/sync/push
   "folders": [{ "id", "name", "sortOrder", "deleted", "updatedAt" }],
   "lists":  [{ "id", "name", "deleted", "updatedAt", "folderId", "color", "icon" }],
   "tags":   [{ "id", "name", "deleted", "updatedAt" }],
-  "tasks":  [{ "id", "listId", "title", "notes", "dueDate", "dueTime", "dueEndTime", "reminderAt", "important",
-               "myDayDate", "completed", "repeatType", "repeatInterval", "sortOrder", "tagIds",
-               "deleted", "updatedAt" }],
+  "tasks":  [{ "id", "listId", "title", "notes", "dueDate", "dueTime", "dueEndTime", "reminderAt",
+               "important", "priority", "myDayDate", "completed", "repeatType", "repeatInterval",
+               "repeatWeekdays", "repeatDayOfMonth", "repeatUntil", "repeatCount", "repeatOccurrence",
+               "sortOrder", "tagIds", "deleted", "purged", "updatedAt" }],
   "steps":  [{ "id", "taskId", "title", "completed", "sortOrder", "deleted", "updatedAt" }]
 }
 ```
 
 - 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists、**tags 先于 tasks** 处理：任务引用的标签必须已存在，否则该任务进 `conflicts`）。
-- **LWW**：`updatedAt` 不早于服务端版本才接受；否则该条进入 `conflicts`，客户端重新拉取服务端版本。
+- **LWW**：所有 upsert（folder/list/tag/task/step）必须携带 `updatedAt`；缺失时该条进入 `conflicts`（reason: `updatedAt 不能为空`）。`updatedAt` 不早于服务端版本才接受，否则该条进入 `conflicts`，客户端重新拉取服务端版本。
+- **push 水位线**：响应 `serverTime` 取本次 push 开始时刻（应用任何变更之前），不是结束时刻；客户端保存后立即 pull 该水位线，必须能拿到本次 push 生成的重复 occurrence 或其他变更。
+- **删除墓碑清单引用**：任务 `deleted=true` 且未携带 `listId` 时保留原有效清单；仅显式携带的 `listId` 不存在/已删除，或原清单已不存在/已删除时才清空。
+- **优先级兼容**：任务上报提供 `priority` 时以它为准并同步 `important`；未提供且旧 `important=true` 时按 `HIGH`，否则为 `NONE`。
+- **重复兼容**：`repeatWeekdays/repeatDayOfMonth/repeatUntil/repeatCount/repeatOccurrence` 进入同步协议；新重复字段缺失时回退旧 `repeatType + repeatInterval`。任务未完成 -> 完成的同步转换与 REST 共用重复服务，只生成下一次。
+- **标签唯一性**：sync 创建或重命名标签时，同样校验同一用户下未删除标签名唯一；撞名条目进入 `conflicts`。
+- **删除级联**：sync 删除分组会清除其清单的 `folderId`，删除清单会清除其任务的 `listId`；相关实体的 `updatedAt` 自动更新并可被 pull 拉取。
 - 返回 `{serverTime, conflicts: [{type, id, reason}]}`。
-- 已彻底清除（purged）的任务：push 未带 `deleted=true` 的上报进入 `conflicts`（reason: 任务已彻底删除），防止其他端复活。
+- 已彻底清除（purged）的任务：pull 返回 `deleted=true, purged=true`；push 可传播 `purged`，但未带 `deleted=true` 且试图复活的条目进入 `conflicts`（reason: 任务已彻底删除）。回收站客户端按 `deleted && !purged` 过滤。
 
 ## 数据规范（软删除与审计字段）
 
 - **软删除**：所有表带 `deleted` 标记，删除操作只打标记并经同步传播，数据不物理清除；任务「彻底清除」仅追加 `purged` 标记，附件物理文件随之删除以回收存储。
+- **旧优先级回填**：服务启动时执行可重复的安全回填，仅把 `important=true` 且 `priority` 为 `NULL/NONE` 的旧任务升级为 `HIGH`，不覆盖已显式设置的 `LOW/MEDIUM/HIGH`。
 - **审计字段**：所有表由服务端自动填充 `createdBy/createdAt/updatedBy/updatedAt`。创建人/修改人为当前登录用户 ID；注册建号等无认证上下文的系统写库默认填 `SYSTEM`。
-- 审计字段**仅落库**：不出现在任何 REST/MCP 响应中，也不接受客户端在同步 push 时提交（同步协议不变）。
+- `createdBy/updatedBy` **仅落库**：不出现在任何 REST/MCP 响应中，也不接受客户端提交。`createdAt/updatedAt` 由服务端填充并在任务响应/pull 中返回；其中 `updatedAt` 是同步协议接受的 LWW 水位线字段。
 
 ## 错误格式
 

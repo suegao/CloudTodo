@@ -6,8 +6,8 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 /** 任务步骤 DTO */
-public record StepDto(String id, String taskId, String title, boolean completed, Double sortOrder,
-                      Instant createdAt, Instant updatedAt) {
+public record StepDto(String id, String taskId, String title, boolean completed, boolean deleted,
+                      Double sortOrder, Instant createdAt, Instant updatedAt) {
 
     /** 步骤新建/更新请求（PUT 全量覆盖语义） */
     public record StepRequest(

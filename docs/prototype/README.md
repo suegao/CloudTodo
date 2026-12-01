@@ -216,3 +216,11 @@ CloudTodo 的页面原型：纯静态、零依赖，**双击对应 `index.html` 
   - 移动端组件：滑动手势 / 下拉刷新用 material3 1.3.1 的 `SwipeToDismissBox` / `PullToRefreshBox`；底部快速输入栏 + FAB 位于 `MainScreen.kt`（`QuickAddBar`）；删除撤销走 Snackbar + `MainViewModel.undoDelete`
   - 设计系统：`ui/theme/Theme.kt` 色板已同步 Web `#3b6fd4`，新增 `Type.kt` / `Shape.kt`
   - 原型中的 Pointer Events 模拟与真实 Compose 实现行为一致；原型仍保留供后续改版对照
+
+## 2026-12-01：免费版核心体验对标滴答清单（已确认并同步实现）
+
+- **范围**：免费版核心体验，Android + Web 同步推进；不做番茄、习惯、AI、协作、小部件等 Premium/增值模块。
+- **Web 原型**：完整新建表单、可取消智能解析 chips、优先级、自定义重复、任务行 chips、已计划五段分组、完成日期分组、月/周/日/议程日历、标题+备注搜索筛选、批量操作、扩展设置、统一空态。
+- **Android 原型**：同上，并增加标准 list-detail 宽屏布局、长按改期、设置页、手动主题与基础字号。
+- **智能语法规则**：`明天下午3点` 与裸 `明天3点` 均解析为 `15:00`，`明天早上3点` 为 `03:00`；识别 chip 可取消并恢复原文。
+- **真实实现状态**：后端任务模型/sync/批量接口、Web SPA、Android Compose 已同步落地；最终验证结果以仓库测试与联调记录为准。

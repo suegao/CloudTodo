@@ -1,6 +1,8 @@
 package com.cloudtodo.android.domain.model
 
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
+import com.cloudtodo.android.domain.model.effectivePriority
+import com.cloudtodo.android.domain.model.isHighPriority
 
 /**
  * 「我的一天」面板的今日数据切分与统计。
@@ -32,7 +34,8 @@ data class MyDayStats(
         fun of(tasks: List<TaskEntity>, today: String): MyDayStats {
             val pending = tasks.filter { !it.completed }.sortedWith(
                 compareBy(
-                    { !it.important },
+                    { !it.isHighPriority },
+                    { it.effectivePriority.ordinal },
                     { it.dueDate ?: "9999-99-99" },
                     { it.sortOrder ?: Double.MAX_VALUE },
                     { it.createdAt ?: "" },

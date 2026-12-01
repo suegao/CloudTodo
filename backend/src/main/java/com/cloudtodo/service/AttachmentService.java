@@ -45,6 +45,9 @@ public class AttachmentService {
                 file == null ? null : file.getOriginalFilename(), file == null ? 0 : file.getSize());
         TodoTask task = taskRepository.findByIdAndUserId(taskId, user.getId())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + taskId));
+        if (task.isPurged()) {
+            throw new NotFoundException("任务已彻底删除，不能上传附件: " + taskId);
+        }
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("上传文件不能为空");
         }

@@ -3,6 +3,7 @@ package com.cloudtodo.android.data.remote
 import com.cloudtodo.android.data.remote.dto.AttachmentDto
 import com.cloudtodo.android.data.remote.dto.AuthRequest
 import com.cloudtodo.android.data.remote.dto.AuthResponse
+import com.cloudtodo.android.data.remote.dto.BatchTaskRequest
 import com.cloudtodo.android.data.remote.dto.FolderDto
 import com.cloudtodo.android.data.remote.dto.ListDto
 import com.cloudtodo.android.data.remote.dto.SmartParseDto
@@ -101,6 +102,9 @@ interface ApiService {
 
     @POST("api/tasks/parse-smart")
     suspend fun parseSmart(@Body req: SmartParseRequest): SmartParseDto
+
+    @POST("api/tasks/batch")
+    suspend fun batchTasks(@Body body: BatchTaskRequest): Response<Unit>
 
     @POST("api/tasks")
     suspend fun createTask(@Body task: TaskDto): TaskDto

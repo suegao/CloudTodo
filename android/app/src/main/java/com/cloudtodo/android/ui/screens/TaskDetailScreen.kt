@@ -38,6 +38,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +71,9 @@ import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
+import com.cloudtodo.android.domain.model.TaskPriority
+import com.cloudtodo.android.domain.model.effectivePriority
+import com.cloudtodo.android.domain.model.isHighPriority
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.util.DateUtils
 import java.io.File
@@ -139,23 +143,27 @@ fun TaskDetailPane(
 
     var title by remember(task.id, task.title) { mutableStateOf(task.title) }
     var notes by remember(task.id, task.notes) { mutableStateOf(task.notes ?: "") }
-    var newStep by remember { mutableStateOf("") }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var newStep by remember(task.id) { mutableStateOf("") }
+    var showDeleteDialog by remember(task.id) { mutableStateOf(false) }
+    var showDatePicker by remember(task.id) { mutableStateOf(false) }
     /** 提醒的日期选择（与截止日期解耦：先选日期再选时刻） */
-    var showReminderDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var showReminderDatePicker by remember(task.id) { mutableStateOf(false) }
+    var showTimePicker by remember(task.id) { mutableStateOf(false) }
     /** 任务时间 / 结束时间选择（提案：对齐 Web 端起止时间字段） */
-    var showDueTimePicker by remember { mutableStateOf(false) }
-    var showDueEndTimePicker by remember { mutableStateOf(false) }
-    var showListMenu by remember { mutableStateOf(false) }
-    var showRepeatMenu by remember { mutableStateOf(false) }
-    var showTagMenu by remember { mutableStateOf(false) }
-    var pendingReminderDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showDueTimePicker by remember(task.id) { mutableStateOf(false) }
+    var showDueEndTimePicker by remember(task.id) { mutableStateOf(false) }
+    var showListMenu by remember(task.id) { mutableStateOf(false) }
+    var showRepeatMenu by remember(task.id) { mutableStateOf(false) }
+    var showRepeatDialog by remember(task.id) { mutableStateOf(false) }
+    var showTagMenu by remember(task.id) { mutableStateOf(false) }
+    var pendingReminderDate by remember(task.id) { mutableStateOf<LocalDate?>(null) }
+    // flatMapLatest 切换任务时可能仍持有上一条列表值，按 taskId 过滤避免短暂串任务。
+    val taskSteps = remember(steps, task.id) { steps.filter { it.taskId == task.id } }
+    val taskAttachments = remember(attachments, task.id) { attachments.filter { it.taskId == task.id } }
     val context = androidx.compose.ui.platform.LocalContext.current
 
     // 附件下载完成后用 FileProvider 打开
-    LaunchedEffect(Unit) {
+    LaunchedEffect(task.id) {
         viewModel.downloadEvents.collect { file ->
             val uri = FileProvider.getUriForFile(
                 context,
@@ -196,8 +204,8 @@ fun TaskDetailPane(
                     }
                 },
                 actions = {
-                    TextButton(onClick = { viewModel.setImportant(task.id, !task.important) }) {
-                        Text(if (task.important) "★ 已标星" else "☆ 标星")
+                    TextButton(onClick = { viewModel.setImportant(task.id, !task.isHighPriority) }) {
+                        Text(if (task.isHighPriority) "★ 已标星" else "☆ 标星")
                     }
                 },
             )
@@ -282,6 +290,10 @@ fun TaskDetailPane(
                             }
                         }
                     }
+                }
+
+                DetailRow(label = "优先级") {
+                    PrioritySelector(selected = task.effectivePriority, onSelect = { viewModel.setPriority(task.id, it) })
                 }
 
                 DetailRow(label = "标签") {
@@ -466,41 +478,43 @@ fun TaskDetailPane(
                             Text("⏰")
                         }
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = false, onClick = { viewModel.setReminder(task.id, "${task.dueDate ?: DateUtils.today()}T${task.dueTime ?: "09:00"}") }, label = { Text("任务时间") })
+                        FilterChip(selected = false, onClick = { viewModel.setReminder(task.id, "${task.dueDate ?: DateUtils.today()}T09:00") }, label = { Text("当天 09:00") })
+                        FilterChip(selected = false, onClick = { viewModel.setReminder(task.id, "${DateUtils.plusDays(DateUtils.today(), 1)}T09:00") }, label = { Text("明天 09:00") })
+                        FilterChip(selected = false, onClick = { viewModel.setReminder(task.id, DateUtils.reminderAfterMinutes(60)) }, label = { Text("1 小时后") })
+                    }
                 }
 
                 DetailRow(label = "重复") {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showRepeatMenu = true }
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                when (task.repeatType) {
-                                    "DAILY" -> "每天"
-                                    "WEEKLY" -> "每周"
-                                    "MONTHLY" -> "每月"
-                                    "YEARLY" -> "每年"
-                                    else -> "不重复"
-                                }
-                            )
-                            Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { showRepeatMenu = true }.padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(repeatLabel(task.repeatType, task.repeatWeekdays))
+                            val detail = buildList {
+                                task.repeatWeekdays?.takeIf { it.isNotBlank() }?.let { add("星期 ${it.replace(',', '、')}") }
+                                task.repeatDayOfMonth?.let { add("每月 $it 日") }
+                                task.repeatUntil?.let { add("截至 $it") }
+                                task.repeatCount?.let { add("共 $it 次") }
+                                task.repeatOccurrence?.let { add("第 $it 次") }
+                            }.joinToString(" · ")
+                            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        DropdownMenu(expanded = showRepeatMenu, onDismissRequest = { showRepeatMenu = false }) {
-                            listOf(
-                                "NONE" to "不重复", "DAILY" to "每天", "WEEKLY" to "每周",
-                                "MONTHLY" to "每月", "YEARLY" to "每年",
-                            ).forEach { (value, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        viewModel.setRepeat(task.id, value, 1)
-                                        showRepeatMenu = false
-                                    },
-                                )
-                            }
+                        TextButton(onClick = { showRepeatDialog = true }) { Text("自定义") }
+                        Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = showRepeatMenu, onDismissRequest = { showRepeatMenu = false }) {
+                        REPEAT_OPTIONS.forEach { (value, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    viewModel.setRepeat(task.id, value, 1)
+                                    showRepeatMenu = false
+                                },
+                            )
                         }
                     }
                 }
@@ -526,7 +540,7 @@ fun TaskDetailPane(
 
                 Text("步骤", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                steps.forEach { step ->
+                taskSteps.forEach { step ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -587,7 +601,7 @@ fun TaskDetailPane(
                         Text("上传")
                     }
                 }
-                attachments.forEach { att ->
+                taskAttachments.forEach { att ->
                     AttachmentRow(
                         attachment = att,
                         onDownload = { viewModel.downloadAttachment(att.id) },
@@ -707,6 +721,22 @@ fun TaskDetailPane(
                 showDueEndTimePicker = false
             },
             onDismiss = { showDueEndTimePicker = false },
+        )
+    }
+
+    if (showRepeatDialog) {
+        RepeatRuleDialog(
+            initialType = task.repeatType,
+            initialInterval = task.repeatInterval,
+            initialWeekdays = task.repeatWeekdays,
+            initialDayOfMonth = task.repeatDayOfMonth,
+            initialUntil = task.repeatUntil,
+            initialCount = task.repeatCount,
+            onDismiss = { showRepeatDialog = false },
+            onConfirm = { type, interval, days, day, until, count ->
+                viewModel.setRepeatRule(task.id, type, interval, days, day, until, count)
+                showRepeatDialog = false
+            },
         )
     }
 

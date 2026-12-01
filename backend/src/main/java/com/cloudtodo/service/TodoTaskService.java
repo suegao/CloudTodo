@@ -2,8 +2,10 @@ package com.cloudtodo.service;
 
 import com.cloudtodo.dto.ListDto;
 import com.cloudtodo.dto.StepDto;
+import com.cloudtodo.dto.TaskBatchRequest;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.entity.Attachment;
+import com.cloudtodo.entity.Priority;
 import com.cloudtodo.entity.RepeatType;
 import com.cloudtodo.entity.TaskStep;
 import com.cloudtodo.entity.Tag;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,9 +44,9 @@ import java.util.stream.Collectors;
 /**
  * 任务服务：微软 To Do 核心能力
  * - 智能视图：我的一天 / 重要 / 已计划 / 全部 / 已完成 / 指定清单 / 搜索
- * - 截止日期、提醒、星标、我的一天、重复规则（完成后自动生成下一次）
+ * - 截止日期、提醒、星标、优先级、我的一天、重复规则（完成后自动生成下一次）
  * - 步骤子清单（全量替换语义）
- * - 软删除（同步传播）
+ * - 软删除与批量操作（同步传播）
  */
 @Slf4j
 @Service
@@ -58,73 +61,69 @@ public class TodoTaskService {
     private final AttachmentService attachmentService;
     private final CurrentUserService currentUserService;
     private final TaskMapper mapper;
+    private final RepeatTaskService repeatTaskService;
 
     // ==================== 查询 ====================
 
-    /**
-     * 智能视图查询（默认 smart 排序）。
-     *
-     * @param listId       指定清单 id，null 查全部清单
-     * @param tagId        指定标签 id，null 查全部标签
-     * @param importantOnly 仅看重要（星标）
-     * @param myDayOnly    仅看我的一天
-     * @param plannedOnly  仅看已计划（有截止日期）
-     * @param completed    完成状态过滤，null 不过滤
-     * @param keyword      标题关键字，null/空白不过滤
-     */
+    /** 兼容旧调用方的智能视图查询。 */
     @Transactional(readOnly = true)
     public List<TaskDto> findForView(String listId, String tagId, boolean importantOnly, boolean myDayOnly,
                                      boolean plannedOnly, Boolean completed, String keyword) {
-        User user = currentUserService.get();
-        log.info("查询任务视图 userId={} listId={} tagId={} importantOnly={} myDayOnly={} plannedOnly={} completed={} keyword={}",
-                user.getId(), listId, tagId, importantOnly, myDayOnly, plannedOnly, completed, keyword);
-        List<TodoTask> tasks = taskRepository.findForView(user.getId(), listId, tagId, importantOnly, myDayOnly,
-                plannedOnly, completed, LocalDate.now(), blankToNull(keyword));
-        List<TaskDto> result = enrich(tasks);
-        log.info("查询任务视图完成 userId={} 返回 {} 条", user.getId(), result.size());
-        return result;
+        return findForView(listId, tagId, importantOnly, myDayOnly, plannedOnly, completed, keyword, null);
     }
 
-    /**
-     * 智能视图查询（支持自定义排序）。
-     *
-     * @param sort smart(默认) | due | importance | alpha | created | manual
-     */
+    /** 兼容旧调用方的智能视图查询（自定义排序）。 */
     @Transactional(readOnly = true)
     public List<TaskDto> findForView(String listId, String tagId, boolean importantOnly, boolean myDayOnly,
-                                     boolean plannedOnly, Boolean completed, String keyword,
-                                     String sort) {
+                                     boolean plannedOnly, Boolean completed, String keyword, String sort) {
+        return findForView(listId, tagId, null, importantOnly, myDayOnly, plannedOnly, completed,
+                keyword, null, null, sort);
+    }
+
+    /** 智能视图查询（默认 smart 排序）。 */
+    @Transactional(readOnly = true)
+    public List<TaskDto> findForView(String listId, String tagId, Priority priority, boolean importantOnly,
+                                     boolean myDayOnly, boolean plannedOnly, Boolean completed, String keyword,
+                                     LocalDate from, LocalDate to, String sort) {
         User user = currentUserService.get();
-        log.info("查询任务视图 userId={} listId={} tagId={} importantOnly={} myDayOnly={} plannedOnly={} completed={} keyword={} sort={}",
-                user.getId(), listId, tagId, importantOnly, myDayOnly, plannedOnly, completed, keyword, sort);
-        List<TodoTask> tasks = taskRepository.findForView(user.getId(), listId, tagId, importantOnly, myDayOnly,
-                plannedOnly, completed, LocalDate.now(), blankToNull(keyword));
+        log.info("查询任务视图 userId={} listId={} tagId={} priority={} importantOnly={} myDayOnly={} plannedOnly={} completed={} keyword={} sort={}",
+                user.getId(), listId, tagId, priority, importantOnly, myDayOnly, plannedOnly, completed, keyword, sort);
+        List<TodoTask> tasks = taskRepository.findForView(user.getId(), listId, tagId, priority, importantOnly, myDayOnly,
+                plannedOnly, completed, from, to, LocalDate.now(), escapeLike(blankToNull(keyword)));
         List<TaskDto> result = enrich(applySort(tasks, sort));
         log.info("查询任务视图完成 userId={} sort={} 返回 {} 条", user.getId(), sort, result.size());
         return result;
+    }
+
+    /** 兼容旧调用方的按视图名查询。 */
+    @Transactional(readOnly = true)
+    public List<TaskDto> listByView(String view, String listId, String tagId, String q, Boolean completed,
+                                    String sort, String from, String to) {
+        return listByView(view, listId, tagId, null, q, completed, sort, from, to);
     }
 
     /**
      * 按视图名查询任务（Web Controller 与 MCP 工具共用，避免两处视图映射漂移）。
      *
      * @param view      myday=我的一天, important=重要, planned=已计划, all=所有,
-     *                  completed=已完成, trash=回收站（回收站忽略 completed/q/sort 之外的过滤）,
-     *                  calendar=日历区间（需 from/to，YYYY-MM-DD，含已完成）
-     * @param listId    指定清单（优先于 view）
-     * @param tagId     指定标签（与 listId 可同时生效）
-     * @param q         标题关键字搜索
-     * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
-     * @param sort      smart(默认) | due | importance | alpha | created | manual
-     * @param from/to   view=calendar 时的日期区间（闭区间）
+     *                  completed=已完成, trash=回收站（deleted=true 且 purged=false）,
+     *                  calendar=日历区间（需 from/to，YYYY-MM-DD）
+     * @param priority  优先级过滤
+     * @param from/to   日历区间，或普通视图的截止日期范围
      */
     @Transactional(readOnly = true)
-    public List<TaskDto> listByView(String view, String listId, String tagId, String q, Boolean completed, String sort,
-                                    String from, String to) {
+    public List<TaskDto> listByView(String view, String listId, String tagId, Priority priority, String q,
+                                    Boolean completed, String sort, String from, String to) {
         if ("trash".equalsIgnoreCase(view)) {
             return listTrash();
         }
         if ("calendar".equalsIgnoreCase(view)) {
-            return findForCalendar(from, to, sort);
+            return findForCalendar(from, to, listId, tagId, q, priority, completed, sort);
+        }
+        LocalDate fromDate = DateUtil.parseDate(from);
+        LocalDate toDate = DateUtil.parseDate(to);
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BadRequestException("日期区间起止颠倒: " + from + " > " + to);
         }
         boolean importantOnly = "important".equalsIgnoreCase(view);
         boolean myDayOnly = "myday".equalsIgnoreCase(view) || "my-day".equalsIgnoreCase(view);
@@ -132,12 +131,20 @@ public class TodoTaskService {
         Boolean completedFilter = completed != null
                 ? completed
                 : ("completed".equalsIgnoreCase(view) ? Boolean.TRUE : Boolean.FALSE);
-        return findForView(listId, tagId, importantOnly, myDayOnly, plannedOnly, completedFilter, q, sort);
+        return findForView(listId, tagId, priority, importantOnly, myDayOnly, plannedOnly, completedFilter,
+                q, fromDate, toDate, sort);
     }
 
-    /** 日历视图：截止日期落在 [from, to] 区间内的任务（含已完成，前端按完成状态过滤展示） */
+    /** 兼容旧调用方的日历查询。 */
     @Transactional(readOnly = true)
     public List<TaskDto> findForCalendar(String from, String to, String sort) {
+        return findForCalendar(from, to, null, null, null, null, null, sort);
+    }
+
+    /** 日历视图：截止日期落在 [from, to] 区间内，并尊重清单/标签/关键字/优先级/完成状态过滤。 */
+    @Transactional(readOnly = true)
+    public List<TaskDto> findForCalendar(String from, String to, String listId, String tagId, String q,
+                                         Priority priority, Boolean completed, String sort) {
         User user = currentUserService.get();
         LocalDate start = DateUtil.parseDate(from);
         LocalDate end = DateUtil.parseDate(to);
@@ -147,26 +154,42 @@ public class TodoTaskService {
         if (start.isAfter(end)) {
             throw new BadRequestException("日历区间起止颠倒: " + from + " > " + to);
         }
-        List<TodoTask> tasks = taskRepository.findByUserIdAndDeletedFalseAndDueDateBetweenOrderByDueDateAscDueTimeAscCreatedAtAsc(
-                user.getId(), start, end);
-        return enrich(applySort(tasks, sort));
+        List<TodoTask> tasks = taskRepository.findForCalendar(user.getId(), start, end, listId, tagId,
+                priority, completed, escapeLike(blankToNull(q)));
+        return enrich(applySort(tasks, sort == null || sort.isBlank() ? "due" : sort));
     }
 
     /** 排序选项：smart(默认智能排序) / due / importance / alpha / created / manual */
     private List<TodoTask> applySort(List<TodoTask> tasks, String sort) {
-        if (sort == null || sort.isBlank() || "smart".equalsIgnoreCase(sort)) {
-            return tasks;
-        }
-        Comparator<TodoTask> cmp = switch (sort.toLowerCase()) {
-            case "due" -> Comparator.comparing(TodoTask::getDueDate, Comparator.nullsLast(Comparator.naturalOrder()));
-            case "importance" -> Comparator.comparing(TodoTask::isImportant).reversed();
+        String normalized = sort == null || sort.isBlank() ? "smart" : sort.toLowerCase();
+        Comparator<TodoTask> cmp = switch (normalized) {
+            case "smart" -> smartComparator();
+            case "due" -> Comparator.comparing(TodoTask::getDueDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(TodoTask::getDueTime, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(TodoTask::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+            case "importance" -> Comparator.comparing(TodoTask::getPriority, Comparator.nullsLast(Comparator.reverseOrder()));
             case "alpha" -> Comparator.comparing(TodoTask::getTitle, Comparator.nullsLast(Comparator.naturalOrder()));
             case "created" -> Comparator.comparing(TodoTask::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
-            case "manual" -> Comparator.comparing(TodoTask::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()));
-            default -> null;
+            case "manual" -> Comparator.comparing(TodoTask::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(TodoTask::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+            default -> smartComparator();
         };
-        if (cmp == null) return tasks;
         return tasks.stream().sorted(cmp).toList();
+    }
+
+    /** 未完成优先 -> 我的一天/今日到期/逾期 -> 优先级降序 -> 截止日期（空最后）-> 创建时间。 */
+    private Comparator<TodoTask> smartComparator() {
+        LocalDate today = LocalDate.now();
+        return Comparator.comparing(TodoTask::isCompleted)
+                .thenComparing(task -> !isMyDayOrDue(task, today))
+                .thenComparing(TodoTask::getPriority, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(TodoTask::getDueDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(TodoTask::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    private boolean isMyDayOrDue(TodoTask task, LocalDate today) {
+        return (task.getMyDayDate() != null && task.getMyDayDate().equals(today))
+                || (task.getDueDate() != null && !task.getDueDate().isAfter(today));
     }
 
     /** 获取单个任务详情（含步骤与附件数） */
@@ -180,7 +203,7 @@ public class TodoTaskService {
         return dto;
     }
 
-    /** 回收站列表 */
+    /** 回收站列表：仅 deleted=true 且 purged=false。 */
     @Transactional(readOnly = true)
     public List<TaskDto> listTrash() {
         User user = currentUserService.get();
@@ -227,10 +250,7 @@ public class TodoTaskService {
         TodoTask task = taskRepository.findByIdAndUserId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
         attachmentService.purgeForTask(task.getId());
-        for (TaskStep s : stepRepository.findByTaskId(task.getId())) {
-            s.setDeleted(true);
-            stepRepository.save(s);
-        }
+        markStepsDeleted(task.getId());
         task.setDeleted(true);
         task.setPurged(true);
         taskRepository.save(task);
@@ -239,16 +259,17 @@ public class TodoTaskService {
 
     // ==================== 创建 / 更新 ====================
 
-    /**
-     * 创建任务。req.id() 非空时使用客户端生成的 id（离线创建后同步的场景）；
-     * 若该 id 已存在则返回 409。
-     */
+    /** 创建任务。req.id() 非空时使用客户端生成的 id；若该 id 已存在则返回 409。 */
     @Transactional
     public TaskDto create(TaskDto.TaskRequest req) {
         User user = currentUserService.get();
         if (req.id() != null && taskRepository.existsById(req.id())) {
             throw new ConflictException("任务 id 已存在，请改用更新接口: " + req.id());
         }
+        String repeatWeekdays = repeatTaskService.normalizeWeekdays(req.repeatWeekdays(), req.repeatType());
+        int repeatOccurrence = repeatTaskService.validateAndNormalizeOccurrence(
+                req.repeatDayOfMonth(), req.repeatUntil(), req.repeatCount(), req.repeatOccurrence());
+        Priority priority = resolvePriority(req.priority(), req.important());
         TodoTask task = TodoTask.builder()
                 .id(req.id())
                 .user(user)
@@ -259,22 +280,34 @@ public class TodoTaskService {
                 .dueTime(DateUtil.parseTime(req.dueTime()))
                 .dueEndTime(DateUtil.parseTime(req.dueEndTime()))
                 .reminderAt(DateUtil.parseDateTime(req.reminderAt()))
-                .important(req.important())
+                .important(priority == Priority.HIGH)
+                .priority(priority)
                 .myDayDate(DateUtil.parseDate(req.myDayDate()))
-                .completed(req.completed())
-                .completedAt(req.completed() ? Instant.now() : null)
+                .completed(req.purged() && req.completed())
+                .completedAt(req.purged() && req.completed() ? Instant.now() : null)
                 .repeatType(parseRepeat(req.repeatType()))
                 .repeatInterval(req.repeatInterval() == null || req.repeatInterval() <= 0 ? 1 : req.repeatInterval())
+                .repeatWeekdays(repeatWeekdays)
+                .repeatDayOfMonth(req.repeatDayOfMonth())
+                .repeatUntil(req.repeatUntil())
+                .repeatCount(req.repeatCount())
+                .repeatOccurrence(repeatOccurrence)
                 .sortOrder(req.sortOrder())
-                .deleted(false)
+                .deleted(req.purged())
+                .purged(req.purged())
                 .build();
         applyTagIds(task, req.tagIds());
         task = taskRepository.save(task);
         if (req.steps() != null) {
             applySteps(task, req.steps());
         }
+        if (req.purged()) {
+            markStepsDeleted(task.getId());
+        } else if (req.completed()) {
+            task = repeatTaskService.applyCompletion(task, user, true);
+        }
         TaskDto dto = mapper.toDto(task, task.getTagIds(), stepsOf(task.getId()), attachmentCount(task.getId()));
-        log.info("创建任务完成 id={} title={} listId={}", dto.id(), dto.title(), dto.listId());
+        log.info("创建任务完成 id={} title={} listId={} priority={}", dto.id(), dto.title(), dto.listId(), dto.priority());
         return dto;
     }
 
@@ -283,30 +316,46 @@ public class TodoTaskService {
     public TaskDto update(String id, TaskDto.TaskRequest req) {
         User user = currentUserService.get();
         log.info("更新任务 userId={} taskId={} title={}", user.getId(), id, req.title());
-        TodoTask task = getOwnedTask(id, user.getId());
+        TodoTask task = getOwnedTaskForUpdate(id, user.getId());
+        String repeatWeekdays = repeatTaskService.normalizeWeekdays(req.repeatWeekdays(), req.repeatType());
+        int repeatOccurrence = repeatTaskService.validateAndNormalizeOccurrence(
+                req.repeatDayOfMonth(), req.repeatUntil(), req.repeatCount(), req.repeatOccurrence());
+        Priority priority = resolvePriority(req.priority(), req.important());
         task.setTitle(req.title().trim());
         task.setNotes(req.notes());
         task.setDueDate(DateUtil.parseDate(req.dueDate()));
         task.setDueTime(DateUtil.parseTime(req.dueTime()));
         task.setDueEndTime(DateUtil.parseTime(req.dueEndTime()));
         task.setReminderAt(DateUtil.parseDateTime(req.reminderAt()));
-        task.setImportant(req.important());
+        task.setImportant(priority == Priority.HIGH);
+        task.setPriority(priority);
         task.setMyDayDate(DateUtil.parseDate(req.myDayDate()));
         task.setRepeatType(parseRepeat(req.repeatType()));
         task.setRepeatInterval(req.repeatInterval() == null || req.repeatInterval() <= 0 ? 1 : req.repeatInterval());
+        task.setRepeatWeekdays(repeatWeekdays);
+        task.setRepeatDayOfMonth(req.repeatDayOfMonth());
+        task.setRepeatUntil(req.repeatUntil());
+        task.setRepeatCount(req.repeatCount());
+        task.setRepeatOccurrence(repeatOccurrence);
         task.setSortOrder(req.sortOrder());
         task.setList(req.listId() == null ? null : getOwnedList(req.listId(), user.getId()));
         applyTagIds(task, req.tagIds());
-        if (task.isCompleted() != req.completed()) {
-            task.setCompleted(req.completed());
-            task.setCompletedAt(req.completed() ? Instant.now() : null);
-        }
         if (req.steps() != null) {
             applySteps(task, req.steps());
         }
-        task = taskRepository.save(task);
+        if (req.purged()) {
+            task.setCompleted(req.completed());
+            task.setCompletedAt(req.completed() ? Instant.now() : null);
+            task.setDeleted(true);
+            task.setPurged(true);
+            task = taskRepository.save(task);
+            attachmentService.purgeForTask(task.getId());
+            markStepsDeleted(task.getId());
+        } else {
+            task = repeatTaskService.applyCompletion(task, user, req.completed());
+        }
         TaskDto dto = mapper.toDto(task, task.getTagIds(), stepsOf(task.getId()), attachmentCount(task.getId()));
-        log.info("更新任务完成 taskId={} completed={}", dto.id(), dto.completed());
+        log.info("更新任务完成 taskId={} completed={} priority={}", dto.id(), dto.completed(), dto.priority());
         return dto;
     }
 
@@ -315,32 +364,18 @@ public class TodoTaskService {
     public void delete(String id) {
         User user = currentUserService.get();
         log.info("删除任务(软删除) userId={} taskId={}", user.getId(), id);
-        TodoTask task = getOwnedTask(id, user.getId());
-        task.setDeleted(true);
-        taskRepository.save(task);
-        for (TaskStep s : stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(task.getId())) {
-            s.setDeleted(true);
-            stepRepository.save(s);
-        }
-        log.info("删除任务完成 taskId={} title={}", task.getId(), task.getTitle());
+        softDelete(getOwnedTask(id, user.getId()));
+        log.info("删除任务完成 taskId={}", id);
     }
 
-    // ==================== 状态操作 ====================
+    // ==================== 状态与批量操作 ====================
 
-    /** 完成任务；若设置了重复规则，自动生成下一次任务 */
+    /** 完成任务；重复任务通过共享服务只生成下一次。 */
     @Transactional
     public TaskDto complete(String id) {
         User user = currentUserService.get();
         log.info("完成任务 userId={} taskId={}", user.getId(), id);
-        TodoTask task = getOwnedTask(id, user.getId());
-        if (!task.isCompleted()) {
-            task.setCompleted(true);
-            task.setCompletedAt(Instant.now());
-            task = taskRepository.save(task);
-            if (task.getRepeatType() != null && task.getRepeatType() != RepeatType.NONE) {
-                spawnNextOccurrence(task, user);
-            }
-        }
+        TodoTask task = repeatTaskService.setCompleted(id, user, true);
         TaskDto dto = mapper.toDto(task, task.getTagIds(), stepsOf(task.getId()), attachmentCount(task.getId()));
         log.info("完成任务完成 taskId={} title={} 重复类型={}", dto.id(), dto.title(), dto.repeatType());
         return dto;
@@ -351,16 +386,102 @@ public class TodoTaskService {
     public TaskDto reopen(String id) {
         User user = currentUserService.get();
         log.info("重开任务 userId={} taskId={}", user.getId(), id);
-        TodoTask task = getOwnedTask(id, user.getId());
-        task.setCompleted(false);
-        task.setCompletedAt(null);
-        task = taskRepository.save(task);
+        TodoTask task = repeatTaskService.setCompleted(id, user, false);
         TaskDto dto = mapper.toDto(task, task.getTagIds(), stepsOf(task.getId()), attachmentCount(task.getId()));
         log.info("重开任务完成 taskId={} title={}", dto.id(), dto.title());
         return dto;
     }
 
-    /** 加入“我的一天”；date 为空取今天 */
+    /**
+     * 批量操作。只处理当前用户未删除的任务；重复任务完成同样走共享重复服务。
+     */
+    @Transactional
+    public int batch(TaskBatchRequest req) {
+        if (req.action() == null) {
+            throw new BadRequestException("批量操作类型不能为空");
+        }
+        if (req.action() == TaskBatchRequest.BatchAction.SET_PRIORITY && req.priority() == null) {
+            throw new BadRequestException("SET_PRIORITY 需要 priority 参数");
+        }
+        User user = currentUserService.get();
+        List<String> ids = req.ids() == null ? List.of() : req.ids().stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        List<TodoTask> tasks = ids.isEmpty() ? List.of()
+                : taskRepository.findByUserIdAndIdInAndDeletedFalse(user.getId(), ids);
+        if (tasks.isEmpty()) {
+            return 0;
+        }
+
+        TodoList targetList = null;
+        if (req.action() == TaskBatchRequest.BatchAction.MOVE && req.listId() != null && !req.listId().isBlank()) {
+            targetList = getOwnedList(req.listId(), user.getId());
+        }
+        List<String> tagIds = normalizeTagIds(req.tagIds());
+
+        switch (req.action()) {
+            case COMPLETE -> {
+                for (String taskId : tasks.stream().map(TodoTask::getId).sorted().toList()) {
+                    repeatTaskService.setCompleted(taskId, user, true);
+                }
+            }
+            case REOPEN -> {
+                for (String taskId : tasks.stream().map(TodoTask::getId).sorted().toList()) {
+                    repeatTaskService.setCompleted(taskId, user, false);
+                }
+            }
+            case DELETE -> {
+                for (TodoTask task : tasks) {
+                    softDelete(task);
+                }
+            }
+            case MOVE -> {
+                for (TodoTask task : tasks) {
+                    task.setList(targetList);
+                }
+                taskRepository.saveAll(tasks);
+            }
+            case ADD_TAG -> {
+                if (!tagIds.isEmpty()) {
+                    List<Tag> owned = tagRepository.findByUserIdAndIdInAndDeletedFalse(user.getId(), tagIds);
+                    Set<String> ownedIds = owned.stream().map(Tag::getId).collect(Collectors.toSet());
+                    List<String> unknown = tagIds.stream().filter(id -> !ownedIds.contains(id)).toList();
+                    if (!unknown.isEmpty()) {
+                        throw new NotFoundException("标签不存在: " + String.join(",", unknown));
+                    }
+                    for (TodoTask task : tasks) {
+                        LinkedHashSet<String> merged = new LinkedHashSet<>(task.getTagIds());
+                        merged.addAll(tagIds);
+                        task.setTagIds(new ArrayList<>(merged));
+                    }
+                    taskRepository.saveAll(tasks);
+                }
+            }
+            case REMOVE_TAG -> {
+                if (!tagIds.isEmpty()) {
+                    for (TodoTask task : tasks) {
+                        task.setTagIds(new ArrayList<>(task.getTagIds().stream()
+                                .filter(id -> !tagIds.contains(id))
+                                .toList()));
+                    }
+                    taskRepository.saveAll(tasks);
+                }
+            }
+            case SET_PRIORITY -> {
+                for (TodoTask task : tasks) {
+                    task.setPriority(req.priority());
+                    task.setImportant(req.priority() == Priority.HIGH);
+                }
+                taskRepository.saveAll(tasks);
+            }
+        }
+        log.info("任务批量操作完成 userId={} action={} 实际更新 {} 条", user.getId(), req.action(), tasks.size());
+        return tasks.size();
+    }
+
+    /** 加入我的一天；date 为空取今天 */
     @Transactional
     public TaskDto addToMyDay(String id, String date) {
         User user = currentUserService.get();
@@ -373,7 +494,7 @@ public class TodoTaskService {
         return dto;
     }
 
-    /** 移出“我的一天”（myDayDate 置空） */
+    /** 移出我的一天（myDayDate 置空） */
     @Transactional
     public TaskDto removeFromMyDay(String id) {
         User user = currentUserService.get();
@@ -395,76 +516,66 @@ public class TodoTaskService {
             t.setDeleted(true);
         }
         taskRepository.saveAll(done);
+        for (TodoTask task : done) {
+            markStepsDeleted(task.getId());
+        }
         log.info("清空已完成 userId={} 软删除 {} 条", user.getId(), done.size());
         return done.size();
     }
 
-    /** 手动排序：按传入 id 顺序重排 sortOrder 权重 */
+    /** 手动排序：严格按传入 id 顺序写 sortOrder，忽略重复、非本人及不存在 id。 */
     @Transactional
-    public void reorder(List<String> ids) {
+    public int reorder(List<String> ids) {
         User user = currentUserService.get();
         log.info("任务手动排序 userId={} 传入 {} 个 id", user.getId(), ids == null ? 0 : ids.size());
-        List<TodoTask> tasks = taskRepository.findAllById(ids).stream()
-                .filter(t -> t.getUser().getId().equals(user.getId()))
-                .toList();
-        for (int i = 0; i < tasks.size(); i++) {
-            tasks.get(i).setSortOrder((i + 1) * 10.0);
+        if (ids == null || ids.isEmpty()) {
+            return 0;
         }
-        taskRepository.saveAll(tasks);
-        log.info("任务手动排序完成 实际更新 {} 条", tasks.size());
+        int order = 1;
+        Set<String> seen = new HashSet<>();
+        for (String id : ids) {
+            if (id == null || id.isBlank() || !seen.add(id)) {
+                continue;
+            }
+            TodoTask task = taskRepository.findByIdAndUserId(id, user.getId())
+                    .filter(t -> !t.isDeleted())
+                    .orElse(null);
+            if (task != null) {
+                task.setSortOrder(order * 10.0);
+                taskRepository.save(task);
+                order++;
+            }
+        }
+        int count = order - 1;
+        log.info("任务手动排序完成 实际更新 {} 条", count);
+        return count;
     }
 
     // ==================== 内部方法 ====================
 
-    /** 完成重复任务时生成下一次任务（复制标题/备注/清单/星标/步骤，步骤重置为未完成） */
-    private void spawnNextOccurrence(TodoTask task, User user) {
-        LocalDate baseDue = task.getDueDate() != null ? task.getDueDate() : LocalDate.now();
-        LocalDate nextDue = mapper.nextDueDate(baseDue, task.getRepeatType(), task.getRepeatInterval());
-        if (nextDue == null) {
-            return;
-        }
-        TodoTask next = TodoTask.builder()
-                .user(user)
-                .list(task.getList())
-                .title(task.getTitle())
-                .notes(task.getNotes())
-                .dueDate(nextDue)
-                .dueTime(task.getDueTime())
-                .dueEndTime(task.getDueEndTime())
-                .reminderAt(mapper.shiftReminder(task.getReminderAt(), baseDue, nextDue))
-                .important(task.isImportant())
-                .repeatType(task.getRepeatType())
-                .repeatInterval(task.getRepeatInterval())
-                .sortOrder(task.getSortOrder())
-                .tagIds(new ArrayList<>(task.getTagIds()))
-                .deleted(false)
-                .build();
-        next = taskRepository.save(next);
-        List<TaskStep> steps = stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(task.getId());
-        for (TaskStep s : steps) {
-            stepRepository.save(TaskStep.builder()
-                    .task(next)
-                    .title(s.getTitle())
-                    .completed(false)
-                    .sortOrder(s.getSortOrder())
-                    .deleted(false)
-                    .build());
+    private void softDelete(TodoTask task) {
+        task.setDeleted(true);
+        taskRepository.save(task);
+        markStepsDeleted(task.getId());
+    }
+
+    private void markStepsDeleted(String taskId) {
+        for (TaskStep step : stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(taskId)) {
+            step.setDeleted(true);
+            stepRepository.save(step);
         }
     }
 
     /**
      * 应用任务的标签引用（全量替换语义）。
-     *
-     * <p>tagIds 为 null 表示本次不修改标签（与 steps 的处理方式一致）；
-     * 非 null 时按传入列表全量替换。标签必须属于当前用户，
-     * 引用不存在的标签抛 404，避免产生悬空引用。
+     * tagIds 为 null 表示本次不修改标签；非 null 时按传入列表全量替换。
      */
     private void applyTagIds(TodoTask task, List<String> tagIds) {
         if (tagIds == null) {
             return;
         }
         User user = currentUserService.get();
-        List<String> ids = tagIds.stream().filter(id -> id != null && !id.isBlank()).distinct().toList();
+        List<String> ids = normalizeTagIds(tagIds);
         if (ids.isEmpty()) {
             task.setTagIds(new ArrayList<>());
             return;
@@ -478,7 +589,19 @@ public class TodoTaskService {
         task.setTagIds(new ArrayList<>(ids));
     }
 
-    /** 步骤全量替换：更新已有、创建新增、软删除缺失 */    private void applySteps(TodoTask task, List<StepDto.StepRequest> requests) {
+    private List<String> normalizeTagIds(List<String> tagIds) {
+        if (tagIds == null) {
+            return List.of();
+        }
+        return tagIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+    }
+
+    /** 步骤全量替换：更新已有、创建新增、软删除缺失 */
+    private void applySteps(TodoTask task, List<StepDto.StepRequest> requests) {
         List<TaskStep> existing = stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(task.getId());
         Map<String, TaskStep> byId = new HashMap<>();
         for (TaskStep s : existing) {
@@ -550,7 +673,7 @@ public class TodoTaskService {
                 .toList();
     }
 
-    /** 批量装载任务→标签引用映射（一次查询取回所有任务的标签，避免逐个任务懒加载） */
+    /** 批量装载任务→标签引用映射（一次查询取回所有任务的标签，避免逐个懒加载） */
     private Map<String, List<String>> tagIdsByTask(List<String> taskIds) {
         Map<String, List<String>> map = new HashMap<>();
         for (Object[] row : taskRepository.findTagIdsByTaskIds(taskIds)) {
@@ -559,17 +682,33 @@ public class TodoTaskService {
         return map;
     }
 
-    /** 按用户查找清单，不存在抛 404（创建/更新任务时校验归属） */
+    /** 按用户查找未删除清单，不存在抛 404 */
     private TodoList getOwnedList(String listId, String userId) {
         return listRepository.findByIdAndUserId(listId, userId)
+                .filter(list -> !list.isDeleted())
                 .orElseThrow(() -> new NotFoundException("清单不存在: " + listId));
     }
 
-    /** 按用户查找未删除的任务，不存在或已删除抛 404 */
+    /** 按用户查找未删除且未彻底清除的任务，不存在抛 404 */
     private TodoTask getOwnedTask(String id, String userId) {
         return taskRepository.findByIdAndUserId(id, userId)
-                .filter(t -> !t.isDeleted())
+                .filter(t -> !t.isDeleted() && !t.isPurged())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
+    }
+
+    /** PUT 全量更新前锁住任务行，保证更新与完成态转换不会被并发完成穿透。 */
+    private TodoTask getOwnedTaskForUpdate(String id, String userId) {
+        return taskRepository.findByIdForUpdate(id)
+                .filter(t -> t.getUser().getId().equals(userId) && !t.isDeleted() && !t.isPurged())
+                .orElseThrow(() -> new NotFoundException("任务不存在: " + id));
+    }
+
+    /** priority 优先；未提供时兼容旧 important=true -> HIGH。 */
+    private Priority resolvePriority(Priority priority, Boolean important) {
+        if (priority != null) {
+            return priority;
+        }
+        return Boolean.TRUE.equals(important) ? Priority.HIGH : Priority.NONE;
     }
 
     /** 解析重复类型字符串；空白视为 NONE，非法值抛 400 */
@@ -577,16 +716,27 @@ public class TodoTaskService {
         if (value == null || value.isBlank()) {
             return RepeatType.NONE;
         }
+        if ("WEEKDAYS".equalsIgnoreCase(value.trim())) {
+            return RepeatType.DAILY;
+        }
         try {
             return RepeatType.valueOf(value.trim().toUpperCase());
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException("不支持的重复类型: " + value + "（可选 NONE/DAILY/WEEKLY/MONTHLY/YEARLY）");
+            throw new BadRequestException("不支持的重复类型: " + value + "（可选 NONE/DAILY/WEEKLY/MONTHLY/YEARLY；WEEKDAYS 映射为 DAILY+1..5）");
         }
     }
 
     /** 空白串归一化为 null（关键字等可选参数） */
     private String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /** LIKE 通配符按字面转义，查询中使用 ! 作为 escape 字符。 */
+    private String escapeLike(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     /** 快速添加智能语法解析（语法见 SmartParseUtil） */

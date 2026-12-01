@@ -28,8 +28,8 @@ interface TagDao {
     @Upsert
     suspend fun upsertAll(tags: List<TagEntity>)
 
-    @Query("UPDATE tags SET dirty = 0 WHERE id IN (:ids)")
-    suspend fun markClean(ids: List<String>)
+    @Query("UPDATE tags SET dirty = 0 WHERE id = :id AND updatedAt IS :updatedAt")
+    suspend fun markCleanIfUpdatedAt(id: String, updatedAt: String?)
 
     @Query("DELETE FROM tags")
     suspend fun deleteAll()

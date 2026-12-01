@@ -61,6 +61,9 @@ public class TaskStepService {
     public StepDto update(String id, StepDto.StepRequest req) {
         log.info("更新步骤 stepId={} completed={}", id, req.completed());
         TaskStep step = getOwned(id);
+        if (step.getTask().isPurged()) {
+            throw new NotFoundException("任务已彻底删除，不能修改步骤: " + step.getTask().getId());
+        }
         if (req.title() != null && !req.title().isBlank()) {
             step.setTitle(req.title().trim());
         }
@@ -86,6 +89,7 @@ public class TaskStepService {
     /** 按用户查找任务，不存在抛 404 */
     private TodoTask getOwnedTask(String taskId, String userId) {
         return taskRepository.findByIdAndUserId(taskId, userId)
+                .filter(task -> !task.isPurged())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + taskId));
     }
 
@@ -98,7 +102,7 @@ public class TaskStepService {
 
     /** 实体转 DTO */
     private StepDto toDto(TaskStep s) {
-        return new StepDto(s.getId(), s.getTask().getId(), s.getTitle(), s.isCompleted(),
+        return new StepDto(s.getId(), s.getTask().getId(), s.getTitle(), s.isCompleted(), s.isDeleted(),
                 s.getSortOrder(), s.getCreatedAt(), s.getUpdatedAt());
     }
 }

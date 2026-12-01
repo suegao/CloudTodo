@@ -1,5 +1,7 @@
 package com.cloudtodo.dto;
 
+import com.cloudtodo.entity.Priority;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -59,10 +61,12 @@ public final class SyncDtos {
     public record TaskUpsert(String id, String listId, String title, String notes,
                              LocalDate dueDate, LocalTime dueTime, LocalTime dueEndTime,
                              LocalDateTime reminderAt,
-                             boolean important, LocalDate myDayDate, boolean completed,
-                             String repeatType, Integer repeatInterval, Double sortOrder,
+                             Boolean important, Priority priority, LocalDate myDayDate, boolean completed,
+                             String repeatType, Integer repeatInterval, String repeatWeekdays,
+                             Integer repeatDayOfMonth, LocalDate repeatUntil, Integer repeatCount,
+                             Integer repeatOccurrence, Double sortOrder,
                              List<String> tagIds,
-                             boolean deleted, Instant updatedAt) {
+                             boolean deleted, boolean purged, Instant updatedAt) {
     }
 
     /** 步骤上报项；taskId 必须已同步存在，否则整条拒绝 */

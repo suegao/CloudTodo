@@ -1,6 +1,8 @@
 package com.cloudtodo.controller;
 
+import com.cloudtodo.dto.TaskBatchRequest;
 import com.cloudtodo.dto.TaskDto;
+import com.cloudtodo.entity.Priority;
 import com.cloudtodo.service.TodoTaskService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,21 +36,23 @@ public class TaskController {
      *                  calendar=日历区间（需 from/to，YYYY-MM-DD，含已完成）
      * @param listId    指定清单（优先于 view）
      * @param tagId     指定标签（与 listId 可同时生效）
-     * @param q         标题关键字搜索
+     * @param priority  优先级过滤（NONE/LOW/MEDIUM/HIGH）
+     * @param q         标题或备注关键字搜索
      * @param completed 覆盖完成状态过滤（默认 false；view=completed 时为 true）
      * @param sort      smart(默认) | due | importance | alpha | created | manual
-     * @param from/to   view=calendar 时的日期区间（闭区间）
+     * @param from/to   日历区间或普通视图的截止日期范围（闭区间）
      */
     @GetMapping
     public List<TaskDto> list(@RequestParam(required = false) String view,
                               @RequestParam(required = false) String listId,
                               @RequestParam(required = false) String tagId,
+                              @RequestParam(required = false) Priority priority,
                               @RequestParam(required = false) String q,
                               @RequestParam(required = false) Boolean completed,
                               @RequestParam(required = false) String sort,
                               @RequestParam(required = false) String from,
                               @RequestParam(required = false) String to) {
-        return taskService.listByView(view, listId, tagId, q, completed, sort, from, to);
+        return taskService.listByView(view, listId, tagId, priority, q, completed, sort, from, to);
     }
 
     /** 快速添加智能语法解析："明天下午3点开会 #工作 @"项目排期" !" */
@@ -123,11 +127,18 @@ public class TaskController {
         return taskService.removeFromMyDay(id);
     }
 
-    /** 手动排序：传入排序后的任务 id 列表 */
+    /** 手动排序：严格按传入的任务 id 顺序重排 sortOrder，忽略非本人/不存在 id */
     @PutMapping("/reorder")
     public Map<String, Object> reorder(@RequestBody List<String> ids) {
-        taskService.reorder(ids);
-        return Map.of("ok", true, "count", ids.size());
+        int count = taskService.reorder(ids);
+        return Map.of("ok", true, "count", count);
+    }
+
+    /** 批量操作：COMPLETE/REOPEN/DELETE/MOVE/ADD_TAG/REMOVE_TAG/SET_PRIORITY */
+    @PostMapping("/batch")
+    public Map<String, Object> batch(@Valid @RequestBody TaskBatchRequest req) {
+        int count = taskService.batch(req);
+        return Map.of("ok", true, "count", count);
     }
 
     /** 清空已完成任务（软删除） */

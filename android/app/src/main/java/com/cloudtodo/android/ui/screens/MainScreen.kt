@@ -34,6 +34,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.AlertDialog
@@ -96,8 +100,14 @@ import com.cloudtodo.android.data.local.db.entity.FolderEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
+import com.cloudtodo.android.data.remote.dto.SmartParseDto
 import com.cloudtodo.android.domain.model.FilterSpec
+import com.cloudtodo.android.domain.model.SearchDateFilter
 import com.cloudtodo.android.domain.model.TaskFilter
+import com.cloudtodo.android.domain.model.TaskGrouper
+import com.cloudtodo.android.domain.model.TaskPriority
+import com.cloudtodo.android.domain.model.effectivePriority
+import com.cloudtodo.android.domain.model.isHighPriority
 import com.cloudtodo.android.ui.MainUiState
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.SortMode
@@ -114,12 +124,14 @@ fun MainScreen(
     viewModel: MainViewModel,
     onOpenTask: (String) -> Unit,
     onLogout: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     TaskListPane(
         state = state,
         viewModel = viewModel,
         onOpenTask = onOpenTask,
         onLogout = onLogout,
+        onOpenSettings = onOpenSettings,
     )
 }
 
@@ -141,6 +153,7 @@ fun TaskListPane(
     selectedTaskId: String? = null,
     onOpenTask: (String) -> Unit,
     onLogout: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val drawerState = androidx.compose.material3.rememberDrawerState(
         androidx.compose.material3.DrawerValue.Closed,
@@ -161,6 +174,13 @@ fun TaskListPane(
     var editingList by remember { mutableStateOf<ListEntity?>(null) }
 
     // Snackbar：软删除的消息带「撤销」动作（恢复任务）
+    LaunchedEffect(state.addRequest) {
+        if (state.addRequest > 0) {
+            addPrefill = null
+            showAddDialog = true
+        }
+    }
+
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
@@ -198,6 +218,7 @@ fun TaskListPane(
                     onCreateTag = { viewModel.createTag(it) },
                     onRenameTag = { id, name -> viewModel.renameTag(id, name) },
                     onDeleteTag = { id -> viewModel.deleteTag(id) },
+                    onOpenSettings = onOpenSettings,
                     onLogout = onLogout,
                 )
             }
@@ -259,6 +280,20 @@ fun TaskListPane(
                             onDismissRequest = { menuExpanded = false },
                         ) {
                             DropdownMenuItem(
+                                text = { Text("批量选择") },
+                                onClick = {
+                                    menuExpanded = false
+                                    viewModel.enterSelectionMode()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("设置") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenSettings()
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("清除已完成任务") },
                                 onClick = {
                                     menuExpanded = false
@@ -290,10 +325,13 @@ fun TaskListPane(
                 }
             },
             bottomBar = {
-                // 底部快速输入栏：回车即建（智能语法）；回收站视图不提供添加入口
-                if (state.filter.filter != TaskFilter.TRASH) {
+                if (state.selectionMode) {
+                    BatchBar(state = state, viewModel = viewModel)
+                } else if (state.filter.filter != TaskFilter.TRASH) {
+                    // 底部快速输入栏：回车即建（智能语法）；回收站视图不提供添加入口
                     QuickAddBar(
                         onCreate = { text -> viewModel.quickCreate(text) },
+                        parse = viewModel::parseSmart,
                     )
                 }
             },
@@ -317,7 +355,7 @@ fun TaskListPane(
                             OutlinedTextField(
                                 value = searchKeyword,
                                 onValueChange = { searchKeyword = it },
-                                placeholder = { Text("搜索任务标题") },
+                                placeholder = { Text("搜索标题与备注") },
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                                 trailingIcon = {
@@ -352,10 +390,17 @@ fun TaskListPane(
                             ) { Text("搜索") }
                         }
                     }
+                    if (state.filter.filter == TaskFilter.SEARCH) {
+                        SearchFilterBar(state = state, viewModel = viewModel)
+                    }
                     TaskListContent(
                         state = state,
                         modifier = Modifier,
                         selectedTaskId = selectedTaskId,
+                        onToggleSelection = viewModel::toggleTaskSelection,
+                        onMove = viewModel::moveTask,
+                        onEmptyAdd = { addPrefill = null; showAddDialog = true },
+                        onReschedule = viewModel::rescheduleTask,
                         onToggleComplete = { viewModel.setCompleted(it.id, !it.completed) },
                         onToggleImportant = { viewModel.setImportant(it.id, !it.important) },
                         onAddToMyDay = { viewModel.setMyDay(it.id, DateUtils.today()) },
@@ -385,19 +430,8 @@ fun TaskListPane(
                 emptyList()
             },
             prefill = addPrefill,
-            smartCreate = { text, listChoice, tagIds ->
-                viewModel.createTaskSmart(
-                    text,
-                    chosenListId = listChoice,
-                    prefillDueDate = addPrefill?.date,
-                    prefillDueTime = addPrefill?.time,
-                    prefillDueEndTime = addPrefill?.endTime,
-                    tagIds = tagIds,
-                )
-            },
-            plainCreate = { title, listId, date, time, endTime, tagIds ->
-                viewModel.createTask(title, listId, date, time, endTime, tagIds)
-            },
+            viewModel = viewModel,
+            onCreate = { draft, steps, tagNames -> viewModel.createTask(draft, steps, tagNames) },
             onDismiss = {
                 showAddDialog = false
                 addPrefill = null
@@ -471,6 +505,7 @@ private fun DrawerContent(
     onCreateTag: (String) -> Unit,
     onRenameTag: (String, String) -> Unit,
     onDeleteTag: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     onLogout: () -> Unit,
 ) {
     var showFolderDialog by remember { mutableStateOf(false) }
@@ -678,6 +713,13 @@ private fun DrawerContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        NavigationDrawerItem(
+            label = { Text("设置") },
+            icon = { Text("⚙") },
+            selected = false,
+            onClick = onOpenSettings,
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
         NavigationDrawerItem(
             label = { Text("退出登录") },
@@ -983,6 +1025,10 @@ internal fun TaskListContent(
     onPermanentDelete: (TaskEntity) -> Unit,
     onOpenTask: (String) -> Unit,
     onCreateAt: (String, String?, String?) -> Unit,
+    onToggleSelection: (String) -> Unit = {},
+    onMove: (String, Boolean) -> Unit = { _, _ -> },
+    onEmptyAdd: () -> Unit = {},
+    onReschedule: (String, String?) -> Unit = { _, _ -> },
 ) {
     // 日历视图（月/周，提案功能对齐 Web 端）
     if (state.filter.filter == TaskFilter.CALENDAR) {
@@ -991,6 +1037,7 @@ internal fun TaskListContent(
             lists = state.lists,
             onOpenTask = onOpenTask,
             onCreateAt = onCreateAt,
+            onReschedule = onReschedule,
         )
         return
     }
@@ -1061,51 +1108,59 @@ internal fun TaskListContent(
                 Text(
                     when (state.filter.filter) {
                         TaskFilter.TRASH -> "回收站是空的"
-                        TaskFilter.SEARCH -> "没有找到相关任务"
-                        else -> "暂无任务，点击右下角添加"
+                        TaskFilter.SEARCH -> "没有找到相关任务，试试调整关键词或筛选"
+                        TaskFilter.COMPLETED -> "还没有已完成的任务"
+                        TaskFilter.IMPORTANT -> "还没有重要任务"
+                        TaskFilter.MY_DAY -> "今天还没有任务，添加一件小事开始吧"
+                        TaskFilter.TAG -> "这个标签还没有任务，点击添加"
+                        else -> "暂无任务，点击添加开始记录"
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (state.filter.filter != TaskFilter.TRASH) {
+                    TextButton(onClick = onEmptyAdd) { Text("＋ 添加任务") }
+                }
             }
         }
         return
     }
-    // 宽屏下按可用宽度自动分列（窄屏 1 列，宽屏 2–3 列）
-    // 混合视图（如搜索含已完成）：未完成在前，完成态收入「已完成 (N)」分组
-    val mixed = tasks.any { it.completed } && tasks.any { !it.completed }
-    val ordered = if (mixed) tasks.sortedBy { it.completed } else tasks
-    val doneCount = tasks.count { it.completed }
+    // 标准列表详情使用单列；分组由纯函数保证顺序。
+    val groups = TaskGrouper.group(tasks, state.filter.filter)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = AdaptiveLayoutPolicy.columnsFor(maxWidth.value)
         LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
+            columns = GridCells.Fixed(1),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            var completedHeaderInserted = false
-            ordered.forEach { task ->
-                if (mixed && task.completed && !completedHeaderInserted) {
-                    completedHeaderInserted = true
-                    item(span = { GridItemSpan(maxCurrentLineSpan) }) {
-                        GroupHeader("已完成 ($doneCount)")
-                    }
+            groups.forEach { group ->
+                item(key = "header-${group.label}", span = { GridItemSpan(maxCurrentLineSpan) }) {
+                    GroupHeader("${group.label} (${group.tasks.size})")
                 }
-                item(key = task.id) {
+                items(group.tasks.size) { index ->
+                    val task = group.tasks[index]
                     TaskRow(
                         task = task,
                         inTrash = state.filter.filter == TaskFilter.TRASH,
                         tags = state.tags,
+                        lists = state.lists,
                         selected = task.id == selectedTaskId,
+                        selectionMode = state.selectionMode,
+                        batchSelected = task.id in state.selectedTaskIds,
+                        manualSort = state.sortMode == SortMode.MANUAL,
+                        onToggleSelection = { onToggleSelection(task.id) },
+                        onMoveUp = { onMove(task.id, true) },
+                        onMoveDown = { onMove(task.id, false) },
                         onToggleComplete = { onToggleComplete(task) },
                         onToggleImportant = { onToggleImportant(task) },
                         onDelete = { onDelete(task) },
                         onRestore = { onRestore(task) },
                         onPermanentDelete = { onPermanentDelete(task) },
                         onClick = {
-                            if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
+                            if (state.selectionMode) onToggleSelection(task.id)
+                            else if (state.filter.filter != TaskFilter.TRASH) onOpenTask(task.id)
                         },
                     )
                 }
@@ -1137,7 +1192,14 @@ internal fun TaskRow(
     task: TaskEntity,
     inTrash: Boolean,
     tags: List<TagEntity> = emptyList(),
+    lists: List<ListEntity> = emptyList(),
     selected: Boolean = false,
+    selectionMode: Boolean = false,
+    batchSelected: Boolean = false,
+    manualSort: Boolean = false,
+    onToggleSelection: () -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     onToggleComplete: () -> Unit,
     onToggleImportant: () -> Unit,
     onDelete: () -> Unit,
@@ -1170,8 +1232,8 @@ internal fun TaskRow(
         state = dismissState,
         modifier = Modifier.fillMaxWidth(),
         // 抽屉打开等场景禁用手势的意义不大，两个方向都启用
-        enableDismissFromStartToEnd = true,
-        enableDismissFromEndToStart = true,
+        enableDismissFromStartToEnd = !selectionMode,
+        enableDismissFromEndToStart = !selectionMode,
         backgroundContent = {
             SwipeBackground(
                 direction = dismissState.dismissDirection,
@@ -1180,7 +1242,7 @@ internal fun TaskRow(
         },
     ) {
         val containerColor by animateColorAsState(
-            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+            targetValue = if (selected || batchSelected) MaterialTheme.colorScheme.primaryContainer
                           else MaterialTheme.colorScheme.surface,
             label = "taskRowContainer",
         )
@@ -1200,7 +1262,15 @@ internal fun TaskRow(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (inTrash) {
+                if (selectionMode) {
+                    IconButton(onClick = onToggleSelection, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            imageVector = if (batchSelected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                            contentDescription = if (batchSelected) "取消选择" else "选择任务",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else if (inTrash) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = null,
@@ -1236,22 +1306,25 @@ internal fun TaskRow(
                     Text(
                         text = task.title,
                         style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textDecoration = if (task.completed) TextDecoration.LineThrough else null,
                         color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant
                                 else MaterialTheme.colorScheme.onSurface,
                     )
-                    val chips = buildTaskChips(task, tags)
+                    val chips = buildTaskChips(task, tags, lists)
                     if (chips.isNotEmpty()) {
                         Spacer(Modifier.height(3.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             chips.forEach { (text, color) ->
-                                Text(
-                                    text = text,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = color,
-                                )
+                                item {
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = color,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1261,7 +1334,14 @@ internal fun TaskRow(
                     TextButton(onClick = onPermanentDelete) {
                         Text("彻底删除", color = MaterialTheme.colorScheme.error)
                     }
-                } else if (task.important) {
+                } else if (manualSort) {
+                    IconButton(onClick = onMoveUp, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = onMoveDown, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(16.dp))
+                    }
+                } else if (task.isHighPriority) {
                     Text("★", color = MaterialTheme.colorScheme.secondary)
                 }
             }
@@ -1314,12 +1394,28 @@ private fun SwipeBackground(
 @Composable
 private fun QuickAddBar(
     onCreate: (String) -> Unit,
+    parse: (String, (SmartParseDto) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var text by remember { mutableStateOf("") }
+    var parsed by remember { mutableStateOf(SmartParseDto()) }
+    var parsedInput by remember { mutableStateOf("") }
+    LaunchedEffect(text) {
+        if (text.isBlank()) {
+            parsed = SmartParseDto()
+            parsedInput = text
+            return@LaunchedEffect
+        }
+        parsed = com.cloudtodo.android.util.SmartParser.parse(text)
+        parsedInput = text
+        kotlinx.coroutines.delay(250)
+        parse(text) { result -> if (result.title.isNotBlank() || result.tokens.isNotEmpty()) parsed = result }
+    }
     val submit = {
-        if (text.isNotBlank()) {
-            onCreate(text)
+        val raw = text.trim()
+        if (raw.isNotEmpty()) {
+            // 点击芯片时已从输入文本移除对应语法；保留其余 tokens 让仓库解析日期/标签等字段。
+            onCreate(raw)
             text = ""
         }
     }
@@ -1328,43 +1424,45 @@ private fun QuickAddBar(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = {
-                    Text(
-                        "添加任务，如：明天3点 #工作",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                singleLine = true,
-                shape = CircleShape,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            FilledIconButton(
-                onClick = { submit() },
-                enabled = text.isNotBlank(),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "添加")
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            val active = if (parsedInput == text) parsed else com.cloudtodo.android.util.SmartParser.parse(text)
+            if (active.tokens.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    items(active.tokens) { token ->
+                        FilterChip(
+                            selected = true,
+                            onClick = {
+                                val from = text.indexOf(token.raw)
+                                if (from >= 0) text = text.removeRange(from, from + token.raw.length)
+                            },
+                            label = { Text("${token.label ?: token.raw} ×", maxLines = 1) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text("添加任务，如：明天3点 #工作", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    shape = CircleShape,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                FilledIconButton(onClick = { submit() }, enabled = text.isNotBlank()) {
+                    Icon(Icons.Filled.Add, contentDescription = "添加")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun buildTaskChips(task: TaskEntity, tags: List<TagEntity> = emptyList()): List<Pair<String, Color>> {
+private fun buildTaskChips(task: TaskEntity, tags: List<TagEntity> = emptyList(), lists: List<ListEntity> = emptyList()): List<Pair<String, Color>> {
     val chips = mutableListOf<Pair<String, Color>>()
     val today = DateUtils.today()
     if (!task.myDayDate.isNullOrBlank() && task.myDayDate!! <= today) {
@@ -1376,17 +1474,21 @@ private fun buildTaskChips(task: TaskEntity, tags: List<TagEntity> = emptyList()
         chips += ("📅 " + DateUtils.formatDue(task.dueDate, today) + timeText) to
             if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     }
-    if (!task.reminderAt.isNullOrBlank()) {
-        chips += "⏰ " + DateUtils.formatReminderTime(task.reminderAt) to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    if (task.repeatType != "NONE") {
-        chips += "🔁" to MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val list = lists.firstOrNull { it.id == task.listId }
+    chips += ("${list?.icon ?: "📄"} ${list?.name ?: "未归类"}") to MaterialTheme.colorScheme.onSurfaceVariant
     task.tagIds.forEach { gid ->
         val tag = tags.firstOrNull { it.id == gid }
-        if (tag != null) {
-            chips += "# ${tag.name}" to MaterialTheme.colorScheme.onSurfaceVariant
-        }
+        if (tag != null) chips += "# ${tag.name}" to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    if (task.effectivePriority != TaskPriority.NONE) {
+        chips += "★ ${task.effectivePriority.label}优先级" to
+            if (task.isHighPriority) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+    }
+    if (!task.reminderAt.isNullOrBlank()) {
+        chips += "⏰ ${DateUtils.formatReminderTime(task.reminderAt)}" to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    if (task.repeatType != "NONE") {
+        chips += "🔁 ${repeatLabel(task.repeatType, task.repeatWeekdays)}" to MaterialTheme.colorScheme.onSurfaceVariant
     }
     return chips
 }
@@ -1399,139 +1501,3 @@ data class TaskPrefill(
     val time: String? = null,
     val endTime: String? = null,
 )
-
-@Composable
-private fun AddTaskDialog(
-    initialListId: String?,
-    lists: List<ListEntity>,
-    tags: List<TagEntity>,
-    initialTagIds: List<String>,
-    prefill: TaskPrefill?,
-    smartCreate: (String, String?, List<String>) -> Unit,
-    plainCreate: (String, String?, String?, String?, String?, List<String>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var input by remember { mutableStateOf("") }
-    var listId by remember { mutableStateOf(initialListId) }
-    var tagIds by remember { mutableStateOf(initialTagIds) }
-    val hasSyntax = remember(input) {
-        Regex("[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|@|\\d+\\s*[点:：]")
-            .containsMatchIn(input)
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("添加任务") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    label = { Text("任务标题") },
-                    placeholder = { Text("如：明天下午3点开会 #工作 @项目排期 !") },
-                    singleLine = false,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (hasSyntax) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "✨ 检测到智能语法，将自动识别日期/提醒/重复/标签（#标签）/清单（@清单）/星标",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                prefill?.let { p ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "将创建到：${formatPrefill(p)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (lists.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("所属清单", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Column {
-                        lists.forEach { list ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { listId = list.id }
-                                    .padding(vertical = 4.dp),
-                            ) {
-                                Checkbox(checked = listId == list.id, onCheckedChange = { listId = list.id })
-                                Text("${list.icon ?: "📄"} ${list.name}")
-                            }
-                        }
-                    }
-                }
-                if (tags.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("标签", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Column {
-                        tags.forEach { tag ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        tagIds = if (tagIds.contains(tag.id)) {
-                                            tagIds - tag.id
-                                        } else {
-                                            tagIds + tag.id
-                                        }
-                                    }
-                                    .padding(vertical = 4.dp),
-                            ) {
-                                Checkbox(
-                                    checked = tagIds.contains(tag.id),
-                                    onCheckedChange = {
-                                        tagIds = if (tagIds.contains(tag.id)) {
-                                            tagIds - tag.id
-                                        } else {
-                                            tagIds + tag.id
-                                        }
-                                    },
-                                )
-                                Text("# ${tag.name}")
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (input.isNotBlank()) {
-                        if (hasSyntax) {
-                            smartCreate(input, listId, tagIds)
-                        } else {
-                            plainCreate(
-                                input.trim(), listId, prefill?.date, prefill?.time, prefill?.endTime, tagIds,
-                            )
-                        }
-                    }
-                    onDismiss()
-                },
-                enabled = input.isNotBlank(),
-            ) { Text("添加") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
-/** 预填展示："将创建到：11月21日（周五） 15:00–16:00" */
-private fun formatPrefill(p: TaskPrefill): String {
-    val date = runCatching { java.time.LocalDate.parse(p.date) }.getOrNull() ?: return p.date
-    val week = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.CHINA)
-    val sb = StringBuilder("${date.monthValue}月${date.dayOfMonth}日（周$week）")
-    p.time?.let {
-        sb.append(' ').append(it)
-        p.endTime?.let { e -> sb.append('–').append(e) }
-    }
-    return sb.toString()
-}

@@ -28,8 +28,8 @@ interface FolderDao {
     @Upsert
     suspend fun upsertAll(folders: List<FolderEntity>)
 
-    @Query("UPDATE folders SET dirty = 0 WHERE id IN (:ids)")
-    suspend fun markClean(ids: List<String>)
+    @Query("UPDATE folders SET dirty = 0 WHERE id = :id AND updatedAt IS :updatedAt")
+    suspend fun markCleanIfUpdatedAt(id: String, updatedAt: String?)
 
     @Query("DELETE FROM folders")
     suspend fun deleteAll()

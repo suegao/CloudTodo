@@ -19,4 +19,7 @@ public interface TodoListRepository extends JpaRepository<TodoList, String> {
 
     /** 增量同步：updatedAt 晚于 since 的全部清单（含软删除） */
     List<TodoList> findByUserIdAndUpdatedAtAfter(String userId, java.time.Instant since);
+
+    /** 删除分组时解除其全部清单引用（含已删除记录） */
+    List<TodoList> findByUserIdAndFolderId(String userId, String folderId);
 }

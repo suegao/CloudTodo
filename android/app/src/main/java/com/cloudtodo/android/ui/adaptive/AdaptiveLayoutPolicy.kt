@@ -52,6 +52,10 @@ data class AdaptiveLayout(
     val navStyle: NavStyle,
     val splitAxis: SplitAxis,
     val listWeight: Float,
+    /** 标准列表详情：列表始终单列，不使用宽屏多列网格。 */
+    val listColumns: Int = 1,
+    /** 未选中任务时右栏只显示今日概览/建议/添加入口。 */
+    val emptyDetailShowsOverview: Boolean = true,
 )
 
 /**
@@ -96,6 +100,8 @@ object AdaptiveLayoutPolicy {
             navStyle = navStyle,
             splitAxis = splitAxis,
             listWeight = LIST_WEIGHT,
+            listColumns = 1,
+            emptyDetailShowsOverview = paneMode == PaneMode.ListDetail,
         )
     }
 

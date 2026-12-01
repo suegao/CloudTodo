@@ -175,14 +175,21 @@ public class McpToolHandlers {
                 text(args, "dueTime"),
                 text(args, "dueEndTime"),
                 text(args, "reminderAt"),
-                Boolean.TRUE.equals(boolValue(args, "important")),
+                boolValue(args, "important"),
+                null,
                 text(args, "myDayDate"),
                 false,
                 text(args, "repeatType"),
                 intValue(args, "repeatInterval"),
+                null,
+                null,
+                null,
+                null,
+                null,
                 doubleValue(args, "sortOrder"),
                 null,
-                parseSteps(args.path("steps"))));
+                parseSteps(args.path("steps")),
+                false));
     }
 
     /** 解析 steps 数组；传了空数组 = 全量替换为空，与 Web 端语义一致 */

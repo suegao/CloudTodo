@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>枫哥待办 - 多端云同步</title>
-  <link rel="stylesheet" href="/css/styles.css?v=14">
+  <link rel="stylesheet" href="/css/styles.css?v=16">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍁</text></svg>">
 </head>
 <body>
@@ -53,6 +53,9 @@
     <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></symbol>
     <symbol id="i-more-horizontal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/><circle cx="5" cy="12" r="1.4"/></symbol>
     <symbol id="i-hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V3.5M5 4h12l-2 4 2 4H5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1.2a1.8 1.8 0 0 0 1.3-3l-.5-.5a1.8 1.8 0 0 1 1.3-3H18a3 3 0 0 0 3-3 9 9 0 0 0-9-8.5z"/><path d="M7.5 10h.01M10 6.5h.01M14.5 6.5h.01M17.5 10h.01"/></symbol>
   </svg>
 
   <!-- ==================== 未登录介绍页（Landing） ==================== -->
@@ -201,7 +204,7 @@
       </div>
       <div class="sidebar-search">
         <span class="sidebar-search-icon"><svg class="ic ic-sm"><use href="#i-search"></use></svg></span>
-        <input id="search-input" type="search" placeholder="搜索任务（回车）">
+        <input id="search-input" type="search" placeholder="搜索标题和备注（回车）" aria-label="搜索任务标题和备注">
       </div>
       <!-- 任务视图 + 日历（由 app.js 渲染） -->
       <nav class="sidebar-nav" id="smart-nav"></nav>
@@ -221,7 +224,7 @@
       <!-- 标签分区（折叠箭头 + 标题 + 铅笔管理；常驻可见） -->
       <div class="sidebar-section sidebar-section-tags" id="tag-section">
         <div class="sidebar-section-title">
-          <button class="section-toggle" id="tag-section-toggle" type="button" title="折叠/展开标签">
+          <button class="section-toggle" id="tag-section-toggle" type="button" title="折叠/展开标签" aria-expanded="true" aria-controls="tag-nav">
             <svg class="ic ic-sm"><use href="#i-chevron-down"></use></svg>
           </button>
           <span>标签</span>
@@ -256,22 +259,22 @@
         </div>
         <div class="app-bar-actions">
           <div class="sort-box" id="sort-box">
-            <button id="btn-sort" class="btn btn-sort" type="button" title="排序方式">
+            <button id="btn-sort" class="btn btn-sort" type="button" title="排序方式" aria-haspopup="menu" aria-expanded="false">
               <svg class="ic ic-sm"><use href="#i-sort"></use></svg><span id="btn-sort-label">智能</span>
             </button>
-            <div id="sort-menu" class="dropdown-menu hidden">
-              <button data-sort="smart"><svg class="ic ic-sm"><use href="#i-sparkles"></use></svg>智能排序</button>
-              <button data-sort="due"><svg class="ic ic-sm"><use href="#i-calendar"></use></svg>按截止日期</button>
-              <button data-sort="importance"><svg class="ic ic-sm"><use href="#i-star"></use></svg>按重要性</button>
-              <button data-sort="alpha"><svg class="ic ic-sm"><use href="#i-type"></use></svg>按名称</button>
-              <button data-sort="created"><svg class="ic ic-sm"><use href="#i-clock"></use></svg>按创建时间</button>
-              <button data-sort="manual"><svg class="ic ic-sm"><use href="#i-move"></use></svg>手动排序</button>
+            <div id="sort-menu" class="dropdown-menu hidden" role="menu" aria-label="排序方式">
+              <button role="menuitemradio" aria-checked="true" data-sort="smart"><svg class="ic ic-sm"><use href="#i-sparkles"></use></svg>智能排序</button>
+              <button role="menuitemradio" aria-checked="false" data-sort="due"><svg class="ic ic-sm"><use href="#i-calendar"></use></svg>按截止日期</button>
+              <button role="menuitemradio" aria-checked="false" data-sort="importance"><svg class="ic ic-sm"><use href="#i-star"></use></svg>按重要性</button>
+              <button role="menuitemradio" aria-checked="false" data-sort="alpha"><svg class="ic ic-sm"><use href="#i-type"></use></svg>按名称</button>
+              <button role="menuitemradio" aria-checked="false" data-sort="created"><svg class="ic ic-sm"><use href="#i-clock"></use></svg>按创建时间</button>
+              <button role="menuitemradio" aria-checked="false" data-sort="manual"><svg class="ic ic-sm"><use href="#i-move"></use></svg>手动排序</button>
             </div>
           </div>
           <div class="filter-chips" id="filter-chips">
-            <button class="filter-chip active" data-completed="">全部</button>
-            <button class="filter-chip" data-completed="false">未完成</button>
-            <button class="filter-chip" data-completed="true">已完成</button>
+            <button class="filter-chip active" data-completed="" aria-pressed="true">全部</button>
+            <button class="filter-chip" data-completed="false" aria-pressed="false">未完成</button>
+            <button class="filter-chip" data-completed="true" aria-pressed="false">已完成</button>
           </div>
           <button id="btn-theme" class="icon-btn" type="button" title="主题"><svg class="ic"><use href="#i-monitor"></use></svg></button>
           <button id="btn-clear-completed" class="btn btn-ghost-danger" title="清除已完成任务">清除已完成</button>
@@ -280,31 +283,69 @@
       <div class="quick-add">
         <div class="quick-add-box">
           <span class="quick-add-icon"><svg class="ic"><use href="#i-plus"></use></svg></span>
-          <input id="quick-add-input" type="text" placeholder="添加任务，支持：明天下午3点开会 #标签 @清单 ! 每周三">
+          <input id="quick-add-input" type="text" aria-label="智能添加任务" placeholder="添加任务，支持：明天下午3点开会 #标签 @清单 ! 每周三">
           <button id="btn-quick-detail" class="btn btn-text quick-detail-btn" type="button" title="带参数详细创建">
             <svg class="ic ic-sm"><use href="#i-sliders"></use></svg>详细
           </button>
         </div>
-        <div id="parse-preview" class="parse-preview hidden"></div>
+        <div id="parse-preview" class="parse-preview hidden" aria-live="polite"></div>
+      </div>
+      <div id="search-filters" class="search-filters hidden" role="region" aria-label="搜索筛选">
+        <span class="search-filters-title">筛选</span>
+        <label class="search-filter-field">
+          <span>清单</span>
+          <select id="search-list-filter"><option value="">全部清单</option></select>
+        </label>
+        <label class="search-filter-field">
+          <span>标签</span>
+          <select id="search-tag-filter"><option value="">全部标签</option></select>
+        </label>
+        <label class="search-filter-field">
+          <span>优先级</span>
+          <select id="search-priority-filter">
+            <option value="">全部优先级</option>
+            <option value="0">无</option>
+            <option value="1">低</option>
+            <option value="2">中</option>
+            <option value="3">高</option>
+          </select>
+        </label>
+        <label class="search-filter-field search-filter-date">
+          <span>开始日期</span>
+          <input id="search-from-filter" type="date">
+        </label>
+        <label class="search-filter-field search-filter-date">
+          <span>结束日期</span>
+          <input id="search-to-filter" type="date">
+        </label>
+        <label class="search-filter-field">
+          <span>状态</span>
+          <select id="search-completed-filter">
+            <option value="">全部状态</option>
+            <option value="false">未完成</option>
+            <option value="true">已完成</option>
+          </select>
+        </label>
+        <button id="search-filter-clear" class="btn btn-text" type="button">清除筛选</button>
       </div>
       <div id="task-list" class="task-list"></div>
     </main>
 
     <!-- 任务详情 -->
-    <aside id="detail-panel" class="detail-panel hidden">
+    <aside id="detail-panel" class="detail-panel hidden" role="region" aria-label="任务详情">
       <div class="detail-header">
         <button id="btn-close-detail" class="icon-btn" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
       </div>
       <div class="detail-body">
         <div class="detail-title-row">
-          <button id="detail-star" class="star-btn" title="标记为重要"><svg class="ic ic-lg"><use href="#i-star"></use></svg></button>
+          <button id="detail-star" class="star-btn" title="标记为重要" aria-pressed="false"><svg class="ic ic-lg"><use href="#i-star"></use></svg></button>
           <input id="detail-title" class="detail-title-input" type="text" placeholder="任务标题">
         </div>
         <div class="detail-row">
           <button id="detail-complete" class="btn btn-primary" type="button">
             <svg class="ic ic-sm"><use href="#i-check"></use></svg>标记完成
           </button>
-          <button id="detail-myday" class="btn btn-outline" type="button">
+          <button id="detail-myday" class="btn btn-outline" type="button" aria-pressed="false">
             <svg class="ic ic-sm"><use href="#i-sun"></use></svg>加入我的一天
           </button>
         </div>
@@ -334,9 +375,19 @@
             <select id="detail-repeat">
               <option value="NONE">不重复</option>
               <option value="DAILY">每天</option>
+              <option value="WEEKDAYS">工作日</option>
               <option value="WEEKLY">每周</option>
               <option value="MONTHLY">每月</option>
               <option value="YEARLY">每年</option>
+            </select>
+          </label>
+          <label class="detail-field">
+            <span>优先级</span>
+            <select id="detail-priority">
+              <option value="0">无</option>
+              <option value="1">低</option>
+              <option value="2">中</option>
+              <option value="3">高</option>
             </select>
           </label>
           <div class="detail-field detail-field-wide">
@@ -378,11 +429,40 @@
     </aside>
   </div>
 
+  <!-- ==================== 批量操作栏 ==================== -->
+  <div id="batch-bar" class="batch-bar hidden" role="toolbar" aria-label="批量操作">
+    <button id="batch-cancel" class="icon-btn" type="button" title="退出批量模式"><svg class="ic"><use href="#i-x"></use></svg></button>
+    <span id="batch-count" class="batch-count">已选 0 项</span>
+    <span class="batch-divider"></span>
+    <button class="batch-action" data-batch="complete" type="button"><svg class="ic ic-sm"><use href="#i-check"></use></svg>完成</button>
+    <button class="batch-action" data-batch="reopen" type="button"><svg class="ic ic-sm"><use href="#i-rotate-ccw"></use></svg>重开</button>
+    <button class="batch-action" data-batch="move" type="button"><svg class="ic ic-sm"><use href="#i-move"></use></svg>移动</button>
+    <button class="batch-action" data-batch="tag" type="button"><svg class="ic ic-sm"><use href="#i-hash"></use></svg>加标签</button>
+    <button class="batch-action" data-batch="remove-tag" type="button"><svg class="ic ic-sm"><use href="#i-x"></use></svg>移除标签</button>
+    <button class="batch-action" data-batch="priority" type="button"><svg class="ic ic-sm"><use href="#i-flag"></use></svg>优先级</button>
+    <button class="batch-action" data-batch="delete" type="button"><svg class="ic ic-sm"><use href="#i-trash"></use></svg>删除</button>
+  </div>
+
+  <!-- ==================== 批量操作弹窗 ==================== -->
+  <div id="batch-modal" class="modal-mask hidden">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="batch-modal-title">
+      <div class="modal-header">
+        <span id="batch-modal-title" class="modal-title">批量操作</span>
+        <button id="batch-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
+      </div>
+      <div id="batch-modal-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button id="batch-modal-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="batch-modal-confirm" class="btn btn-primary" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 详细创建任务弹窗 ==================== -->
   <div id="create-modal" class="modal-mask hidden">
-    <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal modal-create" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="create-modal-title">
       <div class="modal-header">
-        <span class="modal-title">新建任务</span>
+        <span id="create-modal-title" class="modal-title">新建任务</span>
         <button id="create-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
       </div>
       <div class="modal-body">
@@ -390,48 +470,98 @@
           <span class="field-label">任务标题</span>
           <input id="create-title" class="text-input" type="text" placeholder="准备做什么？" maxlength="512">
         </label>
-        <div class="modal-grid">
+        <div class="modal-grid create-basics-grid">
           <label class="field-block">
             <span class="field-label">所属清单</span>
             <select id="create-list" class="text-input"></select>
           </label>
+          <div class="field-block">
+            <span class="field-label"><svg class="ic ic-sm"><use href="#i-hash"></use></svg> 标签</span>
+            <div class="tag-field create-tag-field">
+              <div id="create-tags" class="tag-chips"></div>
+              <button id="create-tag-add" class="tag-add-btn" type="button" title="添加标签">
+                <svg class="ic ic-sm"><use href="#i-plus"></use></svg>添加标签
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="field-block">
+          <span class="field-label"><svg class="ic ic-sm"><use href="#i-calendar"></use></svg> 日期</span>
+          <div id="create-date-shortcuts" class="shortcut-chips">
+            <button type="button" class="shortcut-chip" data-date-shortcut="today" aria-pressed="false">今天</button>
+            <button type="button" class="shortcut-chip" data-date-shortcut="tomorrow" aria-pressed="false">明天</button>
+            <button type="button" class="shortcut-chip" data-date-shortcut="nextweek" aria-pressed="false">下周</button>
+            <button type="button" class="shortcut-chip" data-date-shortcut="custom" aria-pressed="false">自选</button>
+          </div>
+          <input id="create-due" class="text-input" type="date" aria-label="截止日期">
+        </div>
+        <div class="modal-grid">
           <label class="field-block">
-            <span class="field-label">截止日期</span>
-            <input id="create-due" class="text-input" type="date">
-          </label>
-          <label class="field-block">
-            <span class="field-label">任务时间</span>
+            <span class="field-label">开始时间</span>
             <input id="create-duetime" class="text-input" type="time">
           </label>
           <label class="field-block">
             <span class="field-label">结束时间</span>
             <input id="create-duetime-end" class="text-input" type="time">
           </label>
-          <label class="field-block">
-            <span class="field-label">提醒时间</span>
-            <input id="create-reminder" class="text-input" type="datetime-local">
-          </label>
-          <label class="field-block">
-            <span class="field-label">重复</span>
-            <select id="create-repeat" class="text-input">
-              <option value="NONE">不重复</option>
-              <option value="DAILY">每天</option>
-              <option value="WEEKLY">每周</option>
-              <option value="MONTHLY">每月</option>
-              <option value="YEARLY">每年</option>
-            </select>
-          </label>
-        </div>
-        <div class="modal-checks">
-          <label class="check-line"><input type="checkbox" id="create-important"><span><svg class="ic ic-sm"><use href="#i-star"></use></svg> 重要</span></label>
-          <label class="check-line"><input type="checkbox" id="create-myday"><span><svg class="ic ic-sm"><use href="#i-sun"></use></svg> 加入我的一天</span></label>
         </div>
         <div class="field-block">
-          <span class="field-label"><svg class="ic ic-sm"><use href="#i-hash"></use></svg> 标签（可选）</span>
-          <div id="create-tags" class="tag-chips"></div>
-          <button id="create-tag-add" class="tag-add-btn" type="button" title="添加标签">
-            <svg class="ic ic-sm"><use href="#i-plus"></use></svg>添加标签
-          </button>
+          <span class="field-label"><svg class="ic ic-sm"><use href="#i-bell"></use></svg> 提醒</span>
+          <div id="create-reminder-shortcuts" class="shortcut-chips">
+            <button type="button" class="shortcut-chip" data-reminder-shortcut="ontime" aria-pressed="false">准时</button>
+            <button type="button" class="shortcut-chip" data-reminder-shortcut="5min" aria-pressed="false">提前 5 分钟</button>
+            <button type="button" class="shortcut-chip" data-reminder-shortcut="1hour" aria-pressed="false">提前 1 小时</button>
+            <button type="button" class="shortcut-chip" data-reminder-shortcut="1day" aria-pressed="false">提前 1 天</button>
+            <button type="button" class="shortcut-chip" data-reminder-shortcut="custom" aria-pressed="false">自定义</button>
+          </div>
+          <input id="create-reminder" class="text-input" type="datetime-local" aria-label="提醒时间">
+          <span id="create-reminder-hint" class="field-hint">选择日期和时间后，可快速设置提醒。</span>
+        </div>
+        <div class="field-block">
+          <span class="field-label"><svg class="ic ic-sm"><use href="#i-repeat"></use></svg> 重复</span>
+          <select id="create-repeat" class="text-input" aria-label="重复">
+            <option value="NONE">不重复</option>
+            <option value="DAILY">每天</option>
+            <option value="WEEKDAYS">工作日</option>
+            <option value="WEEKLY">每周</option>
+            <option value="MONTHLY">每月</option>
+            <option value="YEARLY">每年</option>
+          </select>
+          <div id="create-repeat-weekdays" class="weekday-picker hidden" role="group" aria-label="重复星期">
+            <button type="button" class="weekday-chip" data-weekday="1" aria-pressed="false">一</button>
+            <button type="button" class="weekday-chip" data-weekday="2" aria-pressed="false">二</button>
+            <button type="button" class="weekday-chip" data-weekday="3" aria-pressed="false">三</button>
+            <button type="button" class="weekday-chip" data-weekday="4" aria-pressed="false">四</button>
+            <button type="button" class="weekday-chip" data-weekday="5" aria-pressed="false">五</button>
+            <button type="button" class="weekday-chip" data-weekday="6" aria-pressed="false">六</button>
+            <button type="button" class="weekday-chip" data-weekday="7" aria-pressed="false">日</button>
+          </div>
+          <label id="create-repeat-monthday" class="repeat-monthday hidden">
+            <span>每月几号</span>
+            <input id="create-repeat-day-of-month" class="text-input" type="number" min="1" max="31" value="1">
+          </label>
+          <div id="create-repeat-end" class="repeat-end-row hidden">
+            <select id="create-repeat-end-type" class="text-input" aria-label="重复结束条件">
+              <option value="never">永不结束</option>
+              <option value="date">指定结束日期</option>
+              <option value="count">重复次数</option>
+            </select>
+            <input id="create-repeat-end-date" class="text-input hidden" type="date" aria-label="重复结束日期">
+            <input id="create-repeat-end-count" class="text-input hidden" type="number" min="1" max="999" value="10" aria-label="重复次数">
+          </div>
+        </div>
+        <div class="field-block">
+          <span class="field-label"><svg class="ic ic-sm"><use href="#i-flag"></use></svg> 优先级</span>
+          <div id="create-priority" class="segmented-chips" role="group" aria-label="优先级">
+            <button type="button" class="segmented-chip active" data-priority="0" aria-pressed="true">无</button>
+            <button type="button" class="segmented-chip" data-priority="1" aria-pressed="false">低</button>
+            <button type="button" class="segmented-chip" data-priority="2" aria-pressed="false">中</button>
+            <button type="button" class="segmented-chip" data-priority="3" aria-pressed="false">高</button>
+          </div>
+        </div>
+        <div class="modal-checks">
+          <label class="check-line"><input type="checkbox" id="create-important"><span><svg class="ic ic-sm"><use href="#i-star"></use></svg> 重要（高优先级）</span></label>
+          <label class="check-line"><input type="checkbox" id="create-myday"><span><svg class="ic ic-sm"><use href="#i-sun"></use></svg> 加入我的一天</span></label>
         </div>
         <label class="field-block">
           <span class="field-label">备注</span>
@@ -452,7 +582,7 @@
 
   <!-- ==================== 清单编辑弹窗（名称/分组/颜色/图标） ==================== -->
   <div id="list-modal" class="modal-mask hidden">
-    <div class="modal modal-sm" role="dialog" aria-modal="true">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="list-modal-title">
       <div class="modal-header">
         <span class="modal-title" id="list-modal-title">编辑清单</span>
         <button id="list-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
@@ -484,7 +614,7 @@
 
   <!-- ==================== 分组弹窗 ==================== -->
   <div id="folder-modal" class="modal-mask hidden">
-    <div class="modal modal-sm" role="dialog" aria-modal="true">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="folder-modal-title">
       <div class="modal-header">
         <span class="modal-title" id="folder-modal-title">新建分组</span>
         <button id="folder-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
@@ -504,9 +634,9 @@
 
   <!-- ==================== 标签管理弹窗（新建 / 重命名 / 删除） ==================== -->
   <div id="tag-modal" class="modal-mask hidden">
-    <div class="modal modal-sm" role="dialog" aria-modal="true">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="tag-modal-title">
       <div class="modal-header">
-        <span class="modal-title">管理标签</span>
+        <span class="modal-title" id="tag-modal-title">管理标签</span>
         <button id="tag-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
       </div>
       <div class="modal-body">
@@ -537,27 +667,69 @@
     </div>
   </div>
 
-  <!-- ==================== 设置弹窗（左侧导航 + 右侧详情） ==================== -->
+  <!-- ==================== 设置弹窗（外观 / 提醒 / 账号与同步 / API Key / 关于） ==================== -->
   <div id="settings-modal" class="modal-mask hidden">
-    <div class="modal modal-lg settings-modal" role="dialog" aria-modal="true">
+    <div class="modal modal-lg settings-modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="settings-modal-title">
       <div class="modal-header">
-        <span class="modal-title">设置</span>
+        <span id="settings-modal-title" class="modal-title">设置</span>
         <button id="settings-modal-close" class="icon-btn" type="button" title="关闭"><svg class="ic"><use href="#i-x"></use></svg></button>
       </div>
       <div class="settings-layout">
-        <!-- 左侧：设置项导航 -->
-        <nav class="settings-nav">
-          <button id="settings-tab-account" class="settings-nav-item active" type="button">
-            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-user"></use></svg></span><span>用户信息</span>
+        <nav class="settings-nav" role="tablist" aria-label="设置分类">
+          <button id="settings-tab-appearance" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" class="settings-nav-item active" type="button" aria-pressed="true">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-palette"></use></svg></span><span>外观</span>
           </button>
-          <button id="settings-tab-apikey" class="settings-nav-item" type="button">
-            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-key"></use></svg></span><span>API Key 设置</span>
+          <button id="settings-tab-notifications" role="tab" aria-selected="false" aria-controls="settings-panel-notifications" class="settings-nav-item" type="button" aria-pressed="false">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-bell"></use></svg></span><span>提醒通知</span>
+          </button>
+          <button id="settings-tab-account" role="tab" aria-selected="false" aria-controls="settings-panel-account" class="settings-nav-item" type="button" aria-pressed="false">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-user"></use></svg></span><span>账号与同步</span>
+          </button>
+          <button id="settings-tab-apikey" role="tab" aria-selected="false" aria-controls="settings-panel-apikey" class="settings-nav-item" type="button" aria-pressed="false">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-key"></use></svg></span><span>API Key</span>
+          </button>
+          <button id="settings-tab-about" role="tab" aria-selected="false" aria-controls="settings-panel-about" class="settings-nav-item" type="button" aria-pressed="false">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-info"></use></svg></span><span>关于</span>
           </button>
         </nav>
-        <!-- 右侧：详情面板 -->
         <div class="settings-content">
-          <!-- 面板：用户信息 -->
-          <div id="settings-panel-account" class="settings-panel">
+          <div id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" class="settings-panel">
+            <div class="settings-section-title">主题模式</div>
+            <div class="settings-choice-row" id="settings-theme-choices">
+              <button class="settings-choice" data-theme-mode="auto" type="button" aria-pressed="false"><svg class="ic ic-sm"><use href="#i-monitor"></use></svg>跟随系统</button>
+              <button class="settings-choice" data-theme-mode="light" type="button" aria-pressed="false"><svg class="ic ic-sm"><use href="#i-sun"></use></svg>浅色</button>
+              <button class="settings-choice" data-theme-mode="dark" type="button" aria-pressed="false"><svg class="ic ic-sm"><use href="#i-moon"></use></svg>深色</button>
+            </div>
+            <div class="settings-section-title">基础字号</div>
+            <div class="settings-choice-row" id="settings-font-choices">
+              <button class="settings-choice" data-font-size="small" type="button" aria-pressed="false">小</button>
+              <button class="settings-choice" data-font-size="normal" type="button" aria-pressed="true">标准</button>
+              <button class="settings-choice" data-font-size="large" type="button" aria-pressed="false">大</button>
+            </div>
+            <div class="settings-preview">
+              <span class="settings-preview-label">预览</span>
+              <div class="settings-preview-title">把今天安排得井井有条</div>
+              <div class="settings-preview-text">标题、任务行与弹窗会随基础字号同步调整。</div>
+            </div>
+          </div>
+          <div id="settings-panel-notifications" role="tabpanel" aria-labelledby="settings-tab-notifications" class="settings-panel hidden">
+            <div class="settings-line">
+              <span class="settings-line-label">浏览器任务提醒</span>
+              <span class="settings-line-value"><button id="btn-enable-notify" class="btn-link" type="button">开启</button></span>
+            </div>
+            <label class="settings-line">
+              <span class="settings-line-label">提醒声音</span>
+              <span class="settings-line-value"><input id="notify-sound" type="checkbox" checked></span>
+            </label>
+            <label class="settings-line">
+              <span class="settings-line-label">每日待办摘要</span>
+              <span class="settings-line-value"><input id="notify-summary" type="checkbox"></span>
+            </label>
+            <div class="settings-note">提醒仅在本页面打开时检查；浏览器通知需要先授予权限。</div>
+            <button id="btn-test-notify" class="btn btn-outline" type="button"><svg class="ic ic-sm"><use href="#i-bell"></use></svg>发送测试提醒</button>
+          </div>
+          <div id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" class="settings-panel hidden">
+            <div class="settings-section-title">账号</div>
             <div class="settings-line">
               <span class="settings-line-label">用户名</span>
               <span id="settings-user-name" class="settings-line-value">—</span>
@@ -566,19 +738,21 @@
               <span class="settings-line-label">邮箱</span>
               <span id="settings-user-email" class="settings-line-value">—</span>
             </div>
+            <div class="settings-section-title">同步</div>
             <div class="settings-line">
-              <span class="settings-line-label">任务提醒通知</span>
-              <span class="settings-line-value">
-                <button id="btn-enable-notify" class="btn-link hidden" type="button" title="开启浏览器任务提醒通知">开启</button>
-              </span>
+              <span class="settings-line-label">当前状态</span>
+              <span id="settings-sync-status" class="settings-line-value">等待同步</span>
             </div>
-            <div class="settings-line">
-              <span class="settings-line-label">退出登录</span>
-              <button id="btn-logout" class="btn btn-danger-outline btn-logout" type="button">退出</button>
+            <label class="settings-line">
+              <span class="settings-line-label">自动同步</span>
+              <span class="settings-line-value"><input id="settings-auto-sync" type="checkbox" checked></span>
+            </label>
+            <div class="settings-inline-actions">
+              <button id="btn-settings-sync" class="btn btn-outline" type="button"><svg class="ic ic-sm"><use href="#i-refresh"></use></svg>立即同步</button>
+              <button id="btn-logout" class="btn btn-danger-outline" type="button">退出登录</button>
             </div>
           </div>
-          <!-- 面板：API Key 设置 -->
-          <div id="settings-panel-apikey" class="settings-panel settings-panel-apikey hidden">
+          <div id="settings-panel-apikey" role="tabpanel" aria-labelledby="settings-tab-apikey" class="settings-panel settings-panel-apikey hidden">
             <div class="apikey-hint">Key 用于 MCP 客户端接入（如 Claude Code / Cherry Studio），长期有效、可随时吊销。仅能访问 MCP 端点，请妥善保管。</div>
             <div id="apikey-created-box" class="apikey-created hidden">
               <div class="apikey-created-title"><svg class="ic ic-sm"><use href="#i-check-circle"></use></svg>已创建「<span id="apikey-created-name"></span>」，完整 Key 仅此一次展示</div>
@@ -595,13 +769,23 @@
               <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
             </div>
           </div>
+          <div id="settings-panel-about" role="tabpanel" aria-labelledby="settings-tab-about" class="settings-panel hidden">
+            <div class="about-brand"><span class="about-logo">🍁</span><div><strong>枫哥待办</strong><span>CloudTodo Web</span></div></div>
+            <div class="about-version">跨平台待办 · 开源自托管 · 内置 MCP 接口</div>
+            <p class="about-copy">保留枫哥待办的品牌与扁平化设计，覆盖智能添加、计划分组、日历、搜索、批量处理与提醒设置。</p>
+            <ul class="about-list">
+              <li>Web、Android 多端云同步，支持离线记录与冲突处理</li>
+              <li>月、周、日与议程日历，支持拖拽改期</li>
+              <li>自定义清单、标签、步骤、附件与重复任务</li>
+            </ul>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
-  <script src="/js/emoji-data.js?v=1"></script>
-  <script src="/js/app.js?v=15"></script>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script src="/js/emoji-data.js?v=3"></script>
+  <script src="/js/app.js?v=18"></script>
 </body>
 </html>

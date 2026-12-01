@@ -15,6 +15,13 @@ enum class TaskFilter(val label: String, val icon: String) {
     TAG("标签", "#"),
 }
 
+/** 搜索日期筛选。 */
+enum class SearchDateFilter(val label: String) {
+    OVERDUE("已逾期"),
+    TODAY("今天"),
+    WEEK("未来 7 天"),
+}
+
 /** 当前视图：智能列表、搜索、指定清单或指定标签 */
 data class FilterSpec(
     val filter: TaskFilter = TaskFilter.MY_DAY,
@@ -22,11 +29,15 @@ data class FilterSpec(
     val tagId: String? = null,
     val keyword: String = "",
     val includeCompleted: Boolean = false,
+    val searchListId: String? = null,
+    val searchTagId: String? = null,
+    val searchPriority: TaskPriority? = null,
+    val searchDate: SearchDateFilter? = null,
 ) {
     val key: String get() = when (filter) {
         TaskFilter.LIST -> "list:${listId ?: ""}"
         TaskFilter.TAG -> "tag:${tagId ?: ""}"
-        TaskFilter.SEARCH -> "search:$keyword:$includeCompleted"
+        TaskFilter.SEARCH -> "search:$keyword:$includeCompleted:$searchListId:$searchTagId:$searchPriority:$searchDate"
         else -> filter.name
     }
 }

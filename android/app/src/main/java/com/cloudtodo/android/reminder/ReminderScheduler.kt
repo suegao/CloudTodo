@@ -15,14 +15,21 @@ import com.cloudtodo.android.ServiceLocator
 import com.cloudtodo.android.util.DateUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * 任务提醒：到点发通知（AlarmManager  inexact window，无需精确闹钟权限）。
- */
+/** 任务提醒：非精确闹钟 + 到达时重新读取 Room 校验任务状态。 */
 object ReminderScheduler {
 
+    @Volatile
+    var notificationsEnabled: Boolean = true
+        internal set
+
     fun scheduleOrCancel(context: Context, taskId: String, title: String, reminderAt: String?) {
+        if (!notificationsEnabled) {
+            cancel(context, taskId)
+            return
+        }
         val millis = DateUtils.parseReminderMillis(reminderAt)
         if (millis == null || millis <= System.currentTimeMillis()) {
             cancel(context, taskId)
@@ -43,7 +50,6 @@ object ReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val alarm = context.getSystemService(AlarmManager::class.java)
-        // 10 分钟窗口的非精确闹钟，不需要 SCHEDULE_EXACT_ALARM 权限
         alarm.setWindow(AlarmManager.RTC_WAKEUP, triggerAtMillis, 10 * 60 * 1000L, pending)
     }
 
@@ -56,19 +62,32 @@ object ReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         context.getSystemService(AlarmManager::class.java).cancel(pending)
+        NotificationManagerCompat.from(context).cancel(taskId.hashCode())
     }
 
-    /** 重排所有未来提醒（开机后 / 同步后调用） */
+    /** 先取消所有已知任务旧闹钟，再仅重排有效未来提醒，覆盖远程清空 reminderAt。 */
     suspend fun rescheduleAll(context: Context) {
-        val tasks = ServiceLocator.database.taskDao()
-            .futureReminders(DateUtils.nowIso())
-        tasks.forEach { task ->
+        notificationsEnabled = ServiceLocator.settings.notificationsEnabled.first()
+        val plan = ReminderPolicy.plan(ServiceLocator.database.taskDao().reminderTasks(), notificationsEnabled)
+        plan.cancelTaskIds.forEach { cancel(context, it) }
+        plan.scheduleTasks.forEach { task ->
             scheduleOrCancel(context, task.id, task.title, task.reminderAt)
         }
     }
+
+    /** 登出/切换服务器前清理全部旧闹钟。 */
+    suspend fun cancelAllKnown(context: Context) {
+        ServiceLocator.database.taskDao().reminderTasks().forEach { cancel(context, it.id) }
+    }
+
+    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean) {
+        ServiceLocator.settings.setNotificationsEnabled(enabled)
+        notificationsEnabled = enabled
+        rescheduleAll(context)
+    }
 }
 
-/** 提醒到达：发通知 */
+/** 提醒到达：重新读取 Room，已删除/彻底清除/已完成/取消提醒的任务不再通知。 */
 class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
@@ -79,29 +98,42 @@ class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
-        val title = intent.getStringExtra(EXTRA_TASK_TITLE) ?: "任务提醒"
-
-        ensureChannel(context)
-        val contentIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra(EXTRA_TASK_ID, taskId)
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pending = PendingIntent.getActivity(
-            context,
-            taskId.hashCode(),
-            contentIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("任务提醒")
-            .setContentText(title)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pending)
-            .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(taskId.hashCode(), notification)
+        val fallbackTitle = intent.getStringExtra(EXTRA_TASK_TITLE) ?: "任务提醒"
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (!ReminderScheduler.notificationsEnabled) return@launch
+                val task = ServiceLocator.database.taskDao().getById(taskId)
+                val trigger = DateUtils.parseReminderMillis(task?.reminderAt)
+                val now = System.currentTimeMillis()
+                if (task == null || task.deleted || task.purged || task.completed ||
+                    trigger == null || trigger > now + 60_000L
+                ) return@launch
+                ensureChannel(context)
+                val contentIntent = Intent(context, MainActivity::class.java).apply {
+                    putExtra(EXTRA_TASK_ID, taskId)
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                val contentPending = PendingIntent.getActivity(
+                    context,
+                    taskId.hashCode(),
+                    contentIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle("任务提醒")
+                    .setContentText(task.title.ifBlank { fallbackTitle })
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(contentPending)
+                    .build()
+                if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                    runCatching { NotificationManagerCompat.from(context).notify(taskId.hashCode(), notification) }
+                }
+            } finally {
+                pending.finish()
+            }
         }
     }
 

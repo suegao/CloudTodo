@@ -37,6 +37,18 @@ class AdaptiveLayoutPolicyTest {
         assertEquals(PaneMode.Single, layout.paneMode)
         assertEquals(NavStyle.Drawer, layout.navStyle)
         assertEquals(SplitAxis.None, layout.splitAxis)
+        assertEquals(1, layout.listColumns)
+        assertEquals(false, layout.emptyDetailShowsOverview)
+    }
+
+    @Test
+    fun wide_usesStandardSingleColumnListDetailWithOverview() {
+        listOf(WindowWidthSizeClass.Medium, WindowWidthSizeClass.Expanded).forEach { width ->
+            val layout = AdaptiveLayoutPolicy.resolve(width, null)
+            assertEquals(PaneMode.ListDetail, layout.paneMode)
+            assertEquals(1, layout.listColumns)
+            assertEquals(true, layout.emptyDetailShowsOverview)
+        }
     }
 
     @Test

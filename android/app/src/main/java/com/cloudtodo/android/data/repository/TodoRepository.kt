@@ -13,9 +13,12 @@ import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.data.prefs.SettingsStore
 import com.cloudtodo.android.data.remote.ApiService
+import com.cloudtodo.android.data.remote.ServerSwitchPolicy
+import com.cloudtodo.android.data.remote.ServerUrls
 import com.cloudtodo.android.data.remote.dto.ApiErrorDto
 import com.cloudtodo.android.data.remote.dto.AttachmentDto
 import com.cloudtodo.android.data.remote.dto.AuthRequest
+import com.cloudtodo.android.data.remote.dto.BatchTaskRequest
 import com.cloudtodo.android.data.remote.dto.FolderDto
 import com.cloudtodo.android.data.remote.dto.ListDto
 import com.cloudtodo.android.data.remote.dto.SmartParseDto
@@ -26,10 +29,18 @@ import com.cloudtodo.android.data.remote.dto.SyncPushDto
 import com.cloudtodo.android.data.remote.dto.TagDto
 import com.cloudtodo.android.data.remote.dto.TaskDto
 import com.cloudtodo.android.domain.model.FilterSpec
+import com.cloudtodo.android.domain.model.RepeatRules
+import com.cloudtodo.android.domain.model.SearchDateFilter
+import com.cloudtodo.android.domain.model.TaskDraft
 import com.cloudtodo.android.domain.model.TaskFilter
+import com.cloudtodo.android.domain.model.TaskPriority
+import com.cloudtodo.android.domain.model.effectivePriority
+import com.cloudtodo.android.domain.model.isHighPriority
 import com.cloudtodo.android.reminder.ReminderScheduler
 import com.cloudtodo.android.sync.SyncScheduler
+import com.cloudtodo.android.sync.SyncWaterlinePolicy
 import com.cloudtodo.android.util.DateUtils
+import com.cloudtodo.android.util.SmartParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -103,9 +114,9 @@ class TodoRepository(
         db.taskDao().observeAll().map { all ->
             val today = DateUtils.today()
             all.filter { task ->
-                !task.deleted && !task.completed &&
+                !task.deleted && !task.purged && !task.completed &&
                     (task.myDayDate == null || task.myDayDate > today) &&
-                    (task.important || (!task.dueDate.isNullOrBlank() && task.dueDate <= today))
+                    (task.isHighPriority || (!task.dueDate.isNullOrBlank() && task.dueDate <= today))
             }
         }
 
@@ -118,7 +129,7 @@ class TodoRepository(
         db.taskDao().observeAll().map { all ->
             val today = DateUtils.today()
             all.filter { task ->
-                !task.deleted &&
+                !task.deleted && !task.purged &&
                     ((!task.myDayDate.isNullOrBlank() && task.myDayDate <= today) ||
                         (!task.dueDate.isNullOrBlank() && task.dueDate <= today))
             }
@@ -128,22 +139,22 @@ class TodoRepository(
     fun observeCounts(): Flow<SmartListCounts> =
         db.taskDao().observeAll().map { all ->
             val today = DateUtils.today()
-            val live = all.filter { !it.deleted }
+            val live = all.filter { !it.deleted && !it.purged }
             SmartListCounts(
                 myDay = live.count {
                     !it.completed && ((it.myDayDate != null && it.myDayDate <= today) ||
                         (!it.dueDate.isNullOrBlank() && it.dueDate <= today))
                 },
-                important = live.count { !it.completed && it.important },
+                important = live.count { !it.completed && it.isHighPriority },
                 completed = live.count { it.completed },
-                trash = all.count { it.deleted },
+                trash = all.count { it.deleted && !it.purged },
             )
         }
 
     /** 各标签的未完成任务数（侧边栏标签分区角标） */
     fun observeTagCounts(): Flow<Map<String, Int>> =
         db.taskDao().observeAll().map { all ->
-            val live = all.filter { !it.deleted && !it.completed }
+            val live = all.filter { !it.deleted && !it.purged && !it.completed }
             val counts = HashMap<String, Int>()
             live.forEach { task ->
                 task.tagIds.forEach { gid -> counts[gid] = (counts[gid] ?: 0) + 1 }
@@ -158,19 +169,35 @@ class TodoRepository(
     private fun matchesSpec(task: TaskEntity, spec: FilterSpec): Boolean {
         val today = DateUtils.today()
         return when (spec.filter) {
-            TaskFilter.TRASH -> task.deleted
-            TaskFilter.MY_DAY -> !task.deleted && !task.completed &&
+            TaskFilter.TRASH -> task.deleted && !task.purged
+            TaskFilter.MY_DAY -> !task.deleted && !task.purged && !task.completed &&
                 ((task.myDayDate != null && task.myDayDate <= today) ||
                     (!task.dueDate.isNullOrBlank() && task.dueDate <= today))
-            TaskFilter.IMPORTANT -> !task.deleted && !task.completed && task.important
-            TaskFilter.PLANNED -> !task.deleted && !task.completed && !task.dueDate.isNullOrBlank()
-            TaskFilter.CALENDAR -> !task.deleted && !task.dueDate.isNullOrBlank()
-            TaskFilter.ALL -> !task.deleted && !task.completed
-            TaskFilter.COMPLETED -> !task.deleted && task.completed
-            TaskFilter.LIST -> !task.deleted && !task.completed && task.listId == spec.listId
-            TaskFilter.TAG -> !task.deleted && !task.completed && task.tagIds.contains(spec.tagId)
-            TaskFilter.SEARCH -> !task.deleted && task.title.contains(spec.keyword, ignoreCase = true) &&
-                (spec.includeCompleted || !task.completed)
+            TaskFilter.IMPORTANT -> !task.deleted && !task.purged && !task.completed && task.isHighPriority
+            TaskFilter.PLANNED -> !task.deleted && !task.purged && !task.completed && !task.dueDate.isNullOrBlank()
+            TaskFilter.CALENDAR -> !task.deleted && !task.purged && !task.dueDate.isNullOrBlank()
+            TaskFilter.ALL -> !task.deleted && !task.purged && !task.completed
+            TaskFilter.COMPLETED -> !task.deleted && !task.purged && task.completed
+            TaskFilter.LIST -> !task.deleted && !task.purged && !task.completed && task.listId == spec.listId
+            TaskFilter.TAG -> !task.deleted && !task.purged && !task.completed && task.tagIds.contains(spec.tagId)
+            TaskFilter.SEARCH -> !task.deleted && !task.purged && matchesSearch(task, spec, today)
+        }
+    }
+
+    private fun matchesSearch(task: TaskEntity, spec: FilterSpec, today: String): Boolean {
+        if (!spec.includeCompleted && task.completed) return false
+        if (!task.title.contains(spec.keyword.trim(), ignoreCase = true) &&
+            !task.notes.orEmpty().contains(spec.keyword.trim(), ignoreCase = true)
+        ) return false
+        if (spec.searchListId != null && task.listId != spec.searchListId) return false
+        if (spec.searchTagId != null && !task.tagIds.contains(spec.searchTagId)) return false
+        if (spec.searchPriority != null && task.effectivePriority != spec.searchPriority) return false
+        return when (spec.searchDate) {
+            SearchDateFilter.OVERDUE -> DateUtils.isOverdue(task.dueDate, today)
+            SearchDateFilter.TODAY -> task.dueDate == today
+            SearchDateFilter.WEEK -> !task.dueDate.isNullOrBlank() &&
+                task.dueDate!! >= today && task.dueDate!! <= DateUtils.plusDays(today, 7)
+            null -> true
         }
     }
 
@@ -202,7 +229,19 @@ class TodoRepository(
         resetLocalData()
     }
 
-    suspend fun setServerBaseUrl(url: String) = settings.setBaseUrl(url)
+    suspend fun setServerBaseUrl(url: String): Boolean {
+        val normalized = ServerUrls.normalize(url)
+        val current = settings.baseUrl.firstOrNull() ?: SettingsStore.DEFAULT_BASE_URL
+        if (!ServerSwitchPolicy.shouldResetData(current, normalized)) return false
+
+        // 先停掉同步与旧闹钟，再清 Room/dirty，避免旧服务器数据被推到新服务器。
+        settings.setToken(null)
+        settings.setAccount("", "")
+        settings.setLastSync("")
+        resetLocalData()
+        settings.setBaseUrl(normalized)
+        return true
+    }
 
     /** 存储模式（LOCAL / MINIO），网络不可达时返回 null */
     suspend fun storageType(): String? = try {
@@ -213,6 +252,7 @@ class TodoRepository(
 
     /** 登出 / 换号：清空本地缓存与同步水位 */
     private suspend fun resetLocalData() {
+        ReminderScheduler.cancelAllKnown(application)
         db.taskDao().deleteAll()
         db.listDao().deleteAll()
         db.folderDao().deleteAll()
@@ -266,6 +306,23 @@ class TodoRepository(
         requestSync()
     }
 
+    /** 解析预览：新返回直接使用 tokens；旧返回用本地 tokens 补齐，网络慢时回退本地。 */
+    suspend fun parseSmart(text: String): SmartParseDto {
+        val parsed = try {
+            kotlinx.coroutines.withTimeoutOrNull(1800) { api.parseSmart(SmartParseRequest(text)) }
+        } catch (e: Exception) {
+            null
+        } ?: SmartParser.parse(text)
+        val local = SmartParser.parse(text)
+        // 旧服务端可能把裸 3 点解析为 03:00；客户端统一按待办语境纠正为 15:00。
+        val normalized = if (local.tokens.any { it.type == "TIME" } && local.dueTime != null) {
+            parsed.copy(dueTime = local.dueTime)
+        } else {
+            parsed
+        }
+        return if (normalized.tokens.isEmpty()) normalized.copy(tokens = local.tokens) else normalized
+    }
+
     /**
      * 智能语法创建：优先服务端 parse-smart，离线时回退本地解析。
      * @param chosenListId 对话框内选择的清单（解析未覆盖 #清单 时生效）
@@ -281,11 +338,7 @@ class TodoRepository(
         chosenTagIds: List<String> = emptyList(),
         myDay: String? = null,
     ) {
-        val parsed = try {
-            api.parseSmart(SmartParseRequest(text))
-        } catch (e: Exception) {
-            localParseSmart(text)
-        }
+        val parsed = parseSmart(text)
         val parsedListId = parsed.listName?.let { name ->
             db.listDao().observeAll() // 取一次本地清单按名称匹配
                 .firstOrNull()?.find { it.name == name && !it.deleted }?.id
@@ -313,23 +366,105 @@ class TodoRepository(
         }
         // 对话框里勾选的标签与语法解析出的标签合并
         chosenTagIds.forEach { if (it !in tagIds) tagIds.add(it) }
+        val now = DateUtils.nowIso()
+        val priority = TaskPriority.from(parsed.priority, parsed.important)
+        saveTaskDraft(
+            TaskDraft(
+                title = parsed.title.ifBlank { text },
+                listId = listId,
+                dueDate = parsed.dueDate ?: prefillDueDate,
+                dueTime = parsed.dueTime ?: prefillDueTime.takeIf { parsed.dueDate == null || prefillDueDate != null },
+                dueEndTime = prefillDueEndTime?.takeIf { parsed.dueTime == null && prefillDueDate != null },
+                priority = priority,
+                myDayDate = if (parsed.myDay) DateUtils.today() else myDay,
+                repeatType = parsed.repeatType ?: "NONE",
+                repeatInterval = parsed.repeatInterval,
+                repeatWeekdays = parsed.repeatWeekdays,
+                repeatDayOfMonth = parsed.repeatDayOfMonth,
+                repeatUntil = parsed.repeatUntil,
+                repeatCount = parsed.repeatCount,
+                repeatOccurrence = parsed.repeatOccurrence,
+                tagIds = tagIds,
+            ),
+            emptyList(),
+            now = now,
+        )
+    }
+
+    /** 完整草稿落库（含步骤）；dirty 队列是离线优先的唯一入口。 */
+    suspend fun saveTaskDraft(
+        draft: TaskDraft,
+        stepTitles: List<String> = emptyList(),
+        now: String = DateUtils.nowIso(),
+        tagNames: List<String> = emptyList(),
+    ) {
+        require(draft.title.isNotBlank()) { "任务标题不能为空" }
+        // 必须先校验完整重复规则，再创建标签/任务，任何非法值都不能落 dirty。
+        val repeat = RepeatRules.validate(
+            draft.repeatType,
+            draft.repeatInterval,
+            draft.repeatWeekdays,
+            draft.repeatDayOfMonth,
+            draft.repeatUntil,
+            draft.repeatCount,
+            draft.repeatOccurrence,
+        )
+        val resolvedTags = draft.tagIds.toMutableList()
+        tagNames.map(String::trim).filter { it.isNotEmpty() }.distinct().forEach { name ->
+            val existing = db.tagDao().observeAll().firstOrNull().orEmpty()
+                .firstOrNull { !it.deleted && it.name == name }
+            val id = existing?.id ?: UUID.randomUUID().toString()
+            if (existing == null) {
+                db.tagDao().upsert(TagEntity(id = id, name = name, dirty = true, createdAt = now, updatedAt = now))
+            }
+            if (id !in resolvedTags) resolvedTags += id
+        }
+        val id = draft.id.ifBlank { UUID.randomUUID().toString() }
+        val existing = db.taskDao().getById(id)
+        val priority = draft.priority
         val task = TaskEntity(
-            id = UUID.randomUUID().toString(),
-            listId = listId,
-            title = parsed.title.ifBlank { text },
-            dueDate = parsed.dueDate ?: prefillDueDate,
-            dueTime = parsed.dueTime ?: prefillDueTime.takeIf { parsed.dueDate == null || prefillDueDate != null },
-            dueEndTime = prefillDueEndTime?.takeIf { parsed.dueTime == null && prefillDueDate != null },
-            important = parsed.important,
-            myDayDate = if (parsed.myDay) DateUtils.today() else myDay,
-            repeatType = parsed.repeatType ?: "NONE",
-            repeatInterval = parsed.repeatInterval,
-            tagIds = tagIds,
+            id = id,
+            listId = draft.listId,
+            title = draft.title.trim(),
+            notes = draft.notes?.trim()?.takeIf { it.isNotEmpty() },
+            dueDate = draft.dueDate,
+            dueTime = draft.dueTime,
+            dueEndTime = draft.dueEndTime,
+            reminderAt = draft.reminderAt,
+            important = priority == TaskPriority.HIGH,
+            priority = priority.name,
+            myDayDate = draft.myDayDate,
+            completed = existing?.completed ?: false,
+            repeatType = repeat.type,
+            repeatInterval = repeat.interval,
+            repeatWeekdays = repeat.weekdays,
+            repeatDayOfMonth = repeat.dayOfMonth,
+            repeatUntil = repeat.until,
+            repeatCount = repeat.count,
+            repeatOccurrence = repeat.occurrence,
+            sortOrder = existing?.sortOrder,
+            tagIds = resolvedTags.distinct(),
+            deleted = existing?.deleted ?: false,
+            purged = existing?.purged ?: false,
             dirty = true,
-            createdAt = DateUtils.nowIso(),
-            updatedAt = DateUtils.nowIso(),
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
         )
         db.taskDao().upsert(task)
+        stepTitles.map(String::trim).filter { it.isNotEmpty() }.forEachIndexed { index, title ->
+            db.stepDao().upsert(
+                StepEntity(
+                    id = UUID.randomUUID().toString(),
+                    taskId = id,
+                    title = title,
+                    sortOrder = index * 10,
+                    dirty = true,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
+        scheduleReminderFor(task)
         requestSync()
     }
 
@@ -342,6 +477,10 @@ class TodoRepository(
     suspend fun setDueDate(id: String, due: String?) =
         mutateTask(id) { it.copy(dueDate = due) }
 
+    suspend fun rescheduleTask(id: String, due: String?) = mutateTask(id) {
+        it.copy(dueDate = due, dueTime = if (due == null) null else it.dueTime, dueEndTime = if (due == null) null else it.dueEndTime)
+    }
+
     suspend fun setDueTime(id: String, time: String?) =
         mutateTask(id) { it.copy(dueTime = time) }
 
@@ -353,8 +492,13 @@ class TodoRepository(
         ReminderScheduler.scheduleOrCancel(application, task.id, task.title, task.reminderAt)
     }
 
-    suspend fun setImportant(id: String, important: Boolean) =
-        mutateTask(id) { it.copy(important = important) }
+    suspend fun setImportant(id: String, important: Boolean) = mutateTask(id) {
+        it.copy(important = important, priority = if (important) TaskPriority.HIGH.name else TaskPriority.NONE.name)
+    }
+
+    suspend fun setPriority(id: String, priority: TaskPriority) = mutateTask(id) {
+        it.copy(priority = priority.name, important = priority == TaskPriority.HIGH)
+    }
 
     suspend fun setMyDay(id: String, myDay: String?) =
         mutateTask(id) { it.copy(myDayDate = myDay) }
@@ -362,44 +506,93 @@ class TodoRepository(
     suspend fun setList(id: String, listId: String?) =
         mutateTask(id) { it.copy(listId = listId) }
 
-    suspend fun setRepeat(id: String, repeatType: String, interval: Int) =
-        mutateTask(id) { it.copy(repeatType = repeatType, repeatInterval = interval) }
-
-    /** 完成/重开：重复任务在线时走服务端 complete 端点（服务端生成下一次），离线回退本地标记 */
-    suspend fun setCompleted(id: String, completed: Boolean) {
+    suspend fun setRepeat(id: String, repeatType: String, interval: Int) {
         val task = db.taskDao().getById(id) ?: return
-        val isRepeat = task.repeatType != "NONE" && task.repeatType.isNotBlank()
-        if (isRepeat) {
-            val serverTask = try {
-                if (completed) api.completeTask(id) else api.reopenTask(id)
-            } catch (e: Exception) {
-                null
-            }
-            if (serverTask != null) {
-                db.taskDao().upsert(serverTask.toEntity(dirty = false))
-                scheduleReminderFor(serverTask.toEntity(dirty = false))
-                return
-            }
+        val rule = RepeatRules.validate(
+            repeatType,
+            interval,
+            task.repeatWeekdays.takeIf { repeatType == "WEEKLY" },
+            task.repeatDayOfMonth.takeIf { repeatType == "MONTHLY" },
+            task.repeatUntil,
+            task.repeatCount,
+            task.repeatOccurrence,
+        )
+        mutateTask(id) {
+            it.copy(
+                repeatType = rule.type,
+                repeatInterval = rule.interval,
+                repeatWeekdays = rule.weekdays,
+                repeatDayOfMonth = rule.dayOfMonth,
+                repeatUntil = rule.until,
+                repeatCount = rule.count,
+                repeatOccurrence = rule.occurrence,
+            )
         }
-        mutateTask(id) { it.copy(completed = completed) }
     }
 
-    suspend fun deleteTask(id: String) =
-        mutateTask(id) { it.copy(deleted = true) }
+    suspend fun setRepeatRule(
+        id: String,
+        repeatType: String,
+        interval: Int,
+        weekdays: String?,
+        dayOfMonth: Int?,
+        until: String?,
+        count: Int?,
+    ) {
+        val task = db.taskDao().getById(id) ?: return
+        val rule = RepeatRules.validate(repeatType, interval, weekdays, dayOfMonth, until, count, task.repeatOccurrence)
+        mutateTask(id) {
+            it.copy(
+                repeatType = rule.type,
+                repeatInterval = rule.interval,
+                repeatWeekdays = rule.weekdays,
+                repeatDayOfMonth = rule.dayOfMonth,
+                repeatUntil = rule.until,
+                repeatCount = rule.count,
+                repeatOccurrence = rule.occurrence,
+            )
+        }
+    }
 
-    suspend fun restoreTask(id: String) =
-        mutateTask(id) { it.copy(deleted = false) }
+    suspend fun updateTaskDraft(draft: TaskDraft) = saveTaskDraft(draft)
 
-    /** 彻底清除：在线走服务端（附件物理文件删除），成功后本地物理移除；离线返回 false 保留回收站 */
+    /** 完成/重开统一先落 dirty；重复任务的下一次由 sync push 在服务端生成，再 pull 合并。 */
+    suspend fun setCompleted(id: String, completed: Boolean) {
+        val updated = mutateTask(id) { it.copy(completed = completed) }
+        if (updated != null) {
+            if (completed) ReminderScheduler.cancel(application, id) else scheduleReminderFor(updated)
+        }
+    }
+
+    suspend fun deleteTask(id: String) {
+        val updated = mutateTask(id) { it.copy(deleted = true) }
+        if (updated != null) ReminderScheduler.cancel(application, id)
+    }
+
+    suspend fun restoreTask(id: String) {
+        val updated = mutateTask(id) { it.copy(deleted = false) }
+        if (updated != null) scheduleReminderFor(updated)
+    }
+
+    /** 彻底清除：记录 purged 并同步；离线也先写 dirty，界面立即从回收站隐藏。 */
     suspend fun deleteTaskPermanent(id: String): Boolean = try {
+        val local = db.taskDao().getById(id)
+        if (local != null && !local.purged) {
+            db.taskDao().upsert(
+                local.copy(deleted = true, purged = true, dirty = true, updatedAt = DateUtils.nowIso()),
+            )
+            ReminderScheduler.cancel(application, id)
+        }
         val resp = api.purgeTask(id)
         if (resp.isSuccessful) {
-            db.taskDao().deleteById(id)
+            db.taskDao().getById(id)?.let { db.taskDao().upsert(it.copy(dirty = false)) }
             true
         } else {
+            requestSync()
             false
         }
     } catch (e: Exception) {
+        requestSync()
         false
     }
 
@@ -409,8 +602,66 @@ class TodoRepository(
         val completed = all.firstOrNull().orEmpty().filter { !it.deleted && it.completed }
         completed.forEach { task ->
             db.taskDao().upsert(task.copy(deleted = true, dirty = true, updatedAt = DateUtils.nowIso()))
+            ReminderScheduler.cancel(application, task.id)
         }
         if (completed.isNotEmpty()) requestSync()
+    }
+
+    /** 批量操作只写 Room dirty，再走现有 sync push；不直接调用批量 REST 端点。 */
+    suspend fun batchTasks(
+        ids: List<String>,
+        action: String,
+        listId: String? = null,
+        tagIds: List<String> = emptyList(),
+        priority: TaskPriority? = null,
+    ) {
+        if (ids.isEmpty()) return
+        val now = DateUtils.nowIso()
+        val updated = db.taskDao().getByIds(ids.distinct()).mapNotNull { task ->
+            if (task.purged) return@mapNotNull null
+            val next = when (action) {
+                "COMPLETE" -> if (task.completed) null else task.copy(completed = true)
+                "REOPEN" -> if (!task.completed) null else task.copy(completed = false)
+                "DELETE" -> if (task.deleted) null else task.copy(deleted = true)
+                "MOVE" -> if (task.listId == listId) null else task.copy(listId = listId)
+                "ADD_TAG" -> task.copy(tagIds = (task.tagIds + tagIds).distinct())
+                "REMOVE_TAG" -> task.copy(tagIds = task.tagIds - tagIds.toSet())
+                "SET_PRIORITY" -> task.copy(
+                    priority = (priority ?: TaskPriority.NONE).name,
+                    important = priority == TaskPriority.HIGH,
+                )
+                else -> null
+            } ?: return@mapNotNull null
+            next.copy(dirty = true, updatedAt = now)
+        }
+        if (updated.isEmpty()) return
+        db.taskDao().upsertAll(updated)
+        updated.forEach { task ->
+            if (task.deleted || task.completed || task.reminderAt == null) ReminderScheduler.cancel(application, task.id)
+        }
+        requestSync()
+    }
+
+    /** 手动排序：与相邻任务交换 sortOrder，两个版本都进入 dirty 队列。 */
+    suspend fun moveTask(id: String, visibleIds: List<String>, up: Boolean) {
+        val index = visibleIds.indexOf(id)
+        val target = if (up) index - 1 else index + 1
+        if (index < 0 || target !in visibleIds.indices) return
+        val pair = db.taskDao().getByIds(listOf(id, visibleIds[target])).associateBy { it.id }
+        val current = pair[id] ?: return
+        val adjacent = pair[visibleIds[target]] ?: return
+        val now = DateUtils.nowIso()
+        val base = visibleIds.mapNotNull { pair[it] }.filter { it.sortOrder != null }
+            .minOfOrNull { it.sortOrder!! } ?: 0.0
+        val currentOrder = current.sortOrder ?: (base + index * 10)
+        val adjacentOrder = adjacent.sortOrder ?: (base + target * 10)
+        db.taskDao().upsertAll(
+            listOf(
+                current.copy(sortOrder = adjacentOrder, dirty = true, updatedAt = now),
+                adjacent.copy(sortOrder = currentOrder, dirty = true, updatedAt = now),
+            ),
+        )
+        requestSync()
     }
 
     /** 本地修改通用流程：读取 → 变换 → 落库（dirty + 水位）→ 触发推送；返回修改后的任务 */
@@ -623,22 +874,24 @@ class TodoRepository(
     /* ---------------- 多端同步 ---------------- */
 
     /**
-     * 同步流程：拉取（LWW 合并）→ 推送（dirty 记录）→ 保存水位线。
-     * 推送出现冲突时：冲突记录清脏标记并重置水位线，立即全量拉取以服务端版本覆盖本地。
+     * 同步流程：pull → push → 再 pull → 保存最终水位线。
+     * push 返回的开始时间用于第二次 pull，确保 push 期间生成的下一次 occurrence 不会丢失。
      */
     suspend fun sync(): SyncResult {
         val token = settings.token.firstOrNull()
         if (token.isNullOrBlank()) return SyncResult(ok = false, error = "未登录")
         return try {
             val pulled = pullChanges()
-            val (pushedServerTime, conflicts) = pushChanges()
-            val serverTime = pushedServerTime.ifBlank { pulled.serverTime }
-            if (serverTime.isNotBlank()) settings.setSyncSince(serverTime)
+            val (pushStartTime, conflicts) = pushChanges()
+            val postPush = pullChanges(SyncWaterlinePolicy.pullSinceAfterPush(pulled.serverTime, pushStartTime))
+            var finalServerTime = SyncWaterlinePolicy.finalServerTime(pulled.serverTime, pushStartTime, postPush.serverTime)
             if (conflicts > 0) {
-                // 服务端版本较新：清脏标记 + 全量重拉，让本地被服务端版本覆盖
+                // 冲突记录已按推送时版本条件清脏；全量重拉让服务端版本覆盖，新编辑仍保持 dirty。
                 settings.setSyncSince("")
-                pullChanges()
+                val fullPull = pullChanges("")
+                finalServerTime = fullPull.serverTime.ifBlank { finalServerTime }
             }
+            if (finalServerTime.isNotBlank()) settings.setSyncSince(finalServerTime)
             ReminderScheduler.rescheduleAll(application)
             SyncResult(ok = true, conflicts = conflicts)
         } catch (e: Exception) {
@@ -646,9 +899,9 @@ class TodoRepository(
         }
     }
 
-    /** 拉取并合并（since 为空 = 全量）；返回响应（serverTime 供调用方保存水位线） */
-    private suspend fun pullChanges(): SyncChangesDto {
-        val since = settings.syncSince.firstOrNull().orEmpty()
+    /** 拉取并合并；sinceOverride=null 使用已保存水位线，空字符串表示全量。 */
+    private suspend fun pullChanges(sinceOverride: String? = null): SyncChangesDto {
+        val since = sinceOverride ?: settings.syncSince.firstOrNull().orEmpty()
         val changes = api.pullChanges(since.ifBlank { null })
 
         // LWW：本地有未推送修改且不旧于服务端 → 保留本地；否则以服务端为准
@@ -730,99 +983,16 @@ class TodoRepository(
                 steps = steps.map { it.toDto() },
             ),
         )
-        val conflictIds = result.conflicts.map { it.id }.toSet()
-        val accepted = { ids: List<String> -> ids.filterNot { it in conflictIds } }
-        if (folders.isNotEmpty()) db.folderDao().markClean(accepted(folders.map { it.id }))
-        if (lists.isNotEmpty()) db.listDao().markClean(accepted(lists.map { it.id }))
-        if (tags.isNotEmpty()) db.tagDao().markClean(accepted(tags.map { it.id }))
-        if (tasks.isNotEmpty()) db.taskDao().markClean(accepted(tasks.map { it.id }))
-        if (steps.isNotEmpty()) db.stepDao().markClean(accepted(steps.map { it.id }))
+        // 原子条件清脏：只清理仍等于推送时 updatedAt 的记录，请求期间的新编辑保留 dirty。
+        folders.forEach { db.folderDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        lists.forEach { db.listDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        tags.forEach { db.tagDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        tasks.forEach { db.taskDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        steps.forEach { db.stepDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
         return result.serverTime to result.conflicts.size
     }
 
     private suspend fun requestSync() = SyncScheduler.requestNow(application)
-
-    /* ---------------- 智能语法本地回退解析 ---------------- */
-
-    /** 服务端不可达时的简易解析（语义对齐 SmartParseUtil 的常用子集） */
-    private fun localParseSmart(text: String): SmartParseDto {
-        var title = text
-        var listName: String? = null
-        var important = false
-        var myDay = false
-        var repeatType: String? = null
-        var dueDate: String? = null
-        var dueTime: String? = null
-        val today = DateUtils.today()
-
-        // 标签：#标签名（可多个）
-        val tagNames = mutableListOf<String>()
-        Regex("#([^#\\s]+)").findAll(title).forEach { m ->
-            val name = m.groupValues[1]
-            if (name.isNotEmpty() && name !in tagNames) tagNames.add(name)
-            title = title.replace(m.value, " ")
-        }
-        // 清单：@清单名
-        Regex("@([^@\\s]+)").find(title)?.let { m ->
-            listName = m.groupValues[1]
-            title = title.replace(m.value, "")
-        }
-        if (Regex("[!！]").containsMatchIn(title)) {
-            important = true
-            title = title.replace(Regex("[!！]"), "")
-        }
-        if (title.contains("我的一天")) {
-            myDay = true
-            title = title.replace("我的一天", "")
-        }
-        listOf(
-            "每周" to "WEEKLY", "每月" to "MONTHLY", "每年" to "YEARLY",
-        ).forEach { (kw, type) ->
-            if (repeatType == null && title.contains(kw)) {
-                repeatType = type
-                title = title.replace(kw, "")
-            }
-        }
-        when {
-            title.contains("今天") -> { dueDate = today; title = title.replace("今天", "") }
-            title.contains("明天") -> { dueDate = DateUtils.plusDays(today, 1); title = title.replace("明天", "") }
-            title.contains("后天") -> { dueDate = DateUtils.plusDays(today, 2); title = title.replace("后天", "") }
-            title.contains("大后天") -> { dueDate = DateUtils.plusDays(today, 3); title = title.replace("大后天", "") }
-            else -> {
-                Regex("(?:周|星期)([一二三四五六日天])").find(title)?.let { m ->
-                    val map = mapOf('一' to 1, '二' to 2, '三' to 3, '四' to 4, '五' to 5, '六' to 6, '日' to 0, '天' to 0)
-                    val target = map[m.groupValues[1][0]] ?: 1
-                    val (y, mo, d) = listOf(
-                        today.substring(0, 4).toInt(),
-                        today.substring(5, 7).toInt(),
-                        today.substring(8, 10).toInt(),
-                    )
-                    val dow = java.time.LocalDate.of(y, mo, d).dayOfWeek.value // 周一=1
-                    var diff = (target - dow + 7) % 7
-                    if (diff == 0) diff = 7
-                    dueDate = DateUtils.plusDays(today, diff)
-                    title = title.replace(m.value, "")
-                }
-            }
-        }
-        Regex("(\\d{1,2})\\s*[点:：]\\s*(半|\\d{1,2})?").find(title)?.let { m ->
-            val h = m.groupValues[1].toInt().coerceAtMost(23)
-            val mm = if (m.groupValues[2] == "半") 30 else (m.groupValues[2].toIntOrNull() ?: 0).coerceAtMost(59)
-            dueTime = String.format("%02d:%02d", h, mm)
-            title = title.replace(m.value, "")
-        }
-        return SmartParseDto(
-            title = title.replace(Regex("\\s{2,}"), " ").trim(),
-            dueDate = dueDate,
-            dueTime = dueTime,
-            important = important,
-            repeatType = repeatType,
-            repeatInterval = 1,
-            listName = listName,
-            tagNames = tagNames,
-            myDay = myDay,
-        )
-    }
 
     /* ---------------- 错误信息 ---------------- */
 
@@ -849,48 +1019,68 @@ class TodoRepository(
 
 /* ---------------- DTO ↔ Entity 映射 ---------------- */
 
-internal fun TaskDto.toEntity(dirty: Boolean = false): TaskEntity = TaskEntity(
-    id = id,
-    listId = listId,
-    title = title,
-    notes = notes,
-    dueDate = dueDate,
-    dueTime = dueTime,
-    dueEndTime = dueEndTime,
-    reminderAt = reminderAt,
-    important = important,
-    myDayDate = myDayDate,
-    completed = completed,
-    repeatType = repeatType ?: "NONE",
-    repeatInterval = repeatInterval,
-    sortOrder = sortOrder,
-    tagIds = tagIds,
-    deleted = deleted,
-    dirty = dirty,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-)
+internal fun TaskDto.toEntity(dirty: Boolean = false): TaskEntity {
+    val repeat = RepeatRules.normalize(repeatType, repeatInterval, repeatWeekdays, repeatDayOfMonth, repeatUntil, repeatCount, repeatOccurrence)
+    return TaskEntity(
+        id = id,
+        listId = listId,
+        title = title,
+        notes = notes,
+        dueDate = dueDate,
+        dueTime = dueTime,
+        dueEndTime = dueEndTime,
+        reminderAt = reminderAt,
+        important = important,
+        priority = priority,
+        myDayDate = myDayDate,
+        completed = completed,
+        repeatType = repeat.type,
+        repeatInterval = repeat.interval,
+        repeatWeekdays = repeat.weekdays,
+        repeatDayOfMonth = repeat.dayOfMonth,
+        repeatUntil = repeat.until,
+        repeatCount = repeat.count,
+        repeatOccurrence = repeat.occurrence,
+        sortOrder = sortOrder,
+        tagIds = tagIds,
+        deleted = deleted,
+        purged = purged,
+        dirty = dirty,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+}
 
-internal fun TaskEntity.toDto(): TaskDto = TaskDto(
-    id = id,
-    listId = listId,
-    title = title,
-    notes = notes,
-    dueDate = dueDate,
-    dueTime = dueTime,
-    dueEndTime = dueEndTime,
-    reminderAt = reminderAt,
-    important = important,
-    myDayDate = myDayDate,
-    completed = completed,
-    repeatType = repeatType,
-    repeatInterval = repeatInterval,
-    sortOrder = sortOrder,
-    tagIds = tagIds,
-    deleted = deleted,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-)
+internal fun TaskEntity.toDto(): TaskDto {
+    val repeat = RepeatRules.normalize(repeatType, repeatInterval, repeatWeekdays, repeatDayOfMonth, repeatUntil, repeatCount, repeatOccurrence)
+    return TaskDto(
+        id = id,
+        listId = listId,
+        title = title,
+        notes = notes,
+        dueDate = dueDate,
+        dueTime = dueTime,
+        dueEndTime = dueEndTime,
+        reminderAt = reminderAt,
+        important = isHighPriority,
+        priority = effectivePriority.name,
+        myDayDate = myDayDate,
+        completed = completed,
+        repeatType = repeat.type,
+        repeatInterval = repeat.interval,
+        repeatWeekdays = repeat.weekdays,
+        repeatDayOfMonth = repeat.dayOfMonth,
+        repeatUntil = repeat.until,
+        repeatCount = repeat.count,
+        repeatOccurrence = repeat.occurrence,
+        sortOrder = sortOrder,
+        tagIds = tagIds,
+        deleted = deleted,
+        purged = purged,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+}
 
 internal fun TagDto.toEntity(dirty: Boolean = false): TagEntity = TagEntity(
     id = id,

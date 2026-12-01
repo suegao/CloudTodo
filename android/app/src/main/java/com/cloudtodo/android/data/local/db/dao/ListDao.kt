@@ -28,8 +28,8 @@ interface ListDao {
     @Upsert
     suspend fun upsertAll(lists: List<ListEntity>)
 
-    @Query("UPDATE lists SET dirty = 0 WHERE id IN (:ids)")
-    suspend fun markClean(ids: List<String>)
+    @Query("UPDATE lists SET dirty = 0 WHERE id = :id AND updatedAt IS :updatedAt")
+    suspend fun markCleanIfUpdatedAt(id: String, updatedAt: String?)
 
     @Query("DELETE FROM lists")
     suspend fun deleteAll()

@@ -1,11 +1,9 @@
 /* ============================================================
  * CloudTodo Android 原型交互脚本（纯前端模拟 · 无任何网络请求）
  * 模拟 android/.../ui/screens/ 的交互行为（登录页 / 主界面 / 任务详情），
- * 并包含提案功能（真实 App 尚未实现，确认后再编码）：
- *   1. 日历视图（月 / 周）——对齐 Web 端
- *   2. 任务起止时间字段（任务时间 / 结束时间）——对齐 Web/后端 dueTime/dueEndTime
- *   3. 折叠屏展开三栏：未选中任务时右栏展示「我的一天」面板（2026-11-25）
- *   4. 移动端组件：底部快速输入栏 + FAB、任务行滑动手势、下拉刷新（2026-11-25）
+ * 免费版核心体验对标滴答清单：宽屏列表-详情、完整添加底部面板、
+ * 智能语法识别与取消、计划/完成分组、日历月/周/日/议程、长按改期、
+ * 搜索筛选、批量整理、设置与本地模拟同步。
  * 数据全部为内置模拟数据，刷新页面即恢复初始状态。
  * ============================================================ */
 'use strict';
@@ -116,8 +114,18 @@ const state = {
   calView: 'month',          // month | week
   calAnchor: todayStr(),     // 日历当前聚焦日期（任一日期）
   theme: 'light',
+  appearance: 'system',    // light | dark | system
+  fontScale: 1,
+  notifications: true,
+  syncStatus: 'idle',       // idle | syncing | error
   wide: false,               // 宽屏（折叠屏展开）：三栏「导航栏 | 列表 | 详情」
   selectedTaskId: null,
+  selectionMode: false,
+  selectedIds: new Set(),
+  searchFilters: { listId: null, tagId: null, priority: null, date: null },
+  quickPreview: [],
+  quickRemoved: [],
+  screenReturn: 'main',
   syncing: false,
   lastSyncText: '尚未同步',
   data: null,                // { folders, lists, tags, tasks, steps, attachments }（Map 结构）
@@ -172,7 +180,7 @@ function tasksOfView() {
     tasks = liveTasks().filter((t) => !t.completed && (t.tagIds || []).includes(f.tagId));
   } else if (f.type === 'search') {
     const kw = (f.keyword || '').toLowerCase();
-    tasks = liveTasks().filter((t) => (t.title || '').toLowerCase().includes(kw));
+    tasks = liveTasks().filter((t) => (t.title || '').toLowerCase().includes(kw) && matchesSearchFilters(t));
     if (!f.includeCompleted) tasks = tasks.filter((t) => !t.completed);
   } else {
     tasks = liveTasks().filter((t) => !t.completed);
@@ -233,15 +241,15 @@ function listById(id) { return id ? state.data.lists.get(id) : null; }
 function showScreen(name) {
   state.screen = name;
   const wide = state.wide;
+  els.screenSettings.classList.toggle('hidden', name !== 'settings');
   els.screenLogin.classList.toggle('hidden', name !== 'login');
-  els.screenMain.classList.toggle('hidden', name === 'login' || (!wide && name === 'detail'));
-  els.screenMyday.classList.toggle('hidden', name === 'login' || !wide || !!state.selectedTaskId);
-  els.screenDetail.classList.toggle('hidden', name === 'login' || (!wide && name !== 'detail') || !state.selectedTaskId);
-  // 登录页独占整屏：否则与 .app-area 平分手机高度，底部「设置自建服务器」会被挤出可视区
+  els.screenMain.classList.toggle('hidden', name === 'login' || name === 'settings' || (!wide && name === 'detail'));
+  els.screenMyday.classList.toggle('hidden', name === 'login' || name === 'settings' || !wide || !!state.selectedTaskId);
+  els.screenDetail.classList.toggle('hidden', name === 'login' || name === 'settings' || (!wide && name !== 'detail') || !state.selectedTaskId);
   els.phone.classList.toggle('show-login', name === 'login');
-  if (name === 'main' || (wide && name === 'detail')) {
-    renderMain();   // renderMain 内部会联动渲染宽屏右栏
-  }
+  if (name === 'settings') renderSettings();
+  if (name === 'main') renderDrawer();
+  if (name === 'main' || (wide && name === 'detail')) renderMain();
 }
 
 /** 宽屏右栏：选中任务 → 详情；未选中 → 「我的一天」面板 */
@@ -331,13 +339,16 @@ function renderServerSetting() {
 function renderMain() {
   const f = state.filter;
   els.viewTitle.textContent = f.type === 'list'
-    ? '清单任务'
+    ? ((listById(f.listId) || {}).name || '清单任务')
     : f.type === 'tag' ? `# ${(state.data.tags.get(f.tagId) || {}).name || '标签'}`
     : f.type === 'search' ? `搜索: ${f.keyword}` : (VIEW_LABELS[f.type] || '');
   els.viewSync.textContent = state.lastSyncText;
+  renderBatchBar();
+  $('search-filters').classList.toggle('hidden', f.type !== 'search');
+  const adding = f.type !== 'trash' && f.type !== 'settings';
   // 回收站视图不提供添加入口（FAB 与底部快速输入栏均隐藏）
-  els.fab.classList.toggle('hidden', f.type === 'trash');
-  els.quickAdd.classList.toggle('hidden', f.type === 'trash');
+  els.fab.classList.toggle('hidden', !adding);
+  els.quickAdd.classList.toggle('hidden', !adding);
   renderContent();
   renderRail();
   renderRightPane();  // 宽屏右栏随中栏视图/数据联动
@@ -361,45 +372,77 @@ function navCounts() {
   };
 }
 
+function matchesSearchFilters(t) {
+  const sf = state.searchFilters;
+  if (sf.listId && t.listId !== sf.listId) return false;
+  if (sf.tagId && !(t.tagIds || []).includes(sf.tagId)) return false;
+  if (sf.priority === 'high' && !t.important) return false;
+  if (sf.priority === 'normal' && t.important) return false;
+  const today = todayStr();
+  if (sf.date === 'overdue' && !isOverdue(t.dueDate)) return false;
+  if (sf.date === 'today' && t.dueDate !== today) return false;
+  if (sf.date === 'week' && (!t.dueDate || t.dueDate < today || t.dueDate > addDaysStr(today, 7))) return false;
+  return true;
+}
+
+function groupTasks(tasks) {
+  const groups = [];
+  const add = (label, items) => { if (items.length) groups.push({ label, tasks: items }); };
+  if (state.filter.type === 'planned') {
+    const today = todayStr();
+    const tomorrow = addDaysStr(today, 1);
+    const [y, m, d] = today.split('-').map(Number);
+    const weekEnd = addDaysStr(today, (7 - new Date(y, m - 1, d).getDay()) % 7);
+    add('已逾期', tasks.filter((t) => isOverdue(t.dueDate)));
+    add('今天', tasks.filter((t) => t.dueDate === today));
+    add('明天', tasks.filter((t) => t.dueDate === tomorrow));
+    add('本周', tasks.filter((t) => t.dueDate > tomorrow && t.dueDate <= weekEnd));
+    add('以后', tasks.filter((t) => t.dueDate > weekEnd));
+  } else if (state.filter.type === 'completed') {
+    const dates = [...new Set(tasks.map((t) => (t.updatedAt || t.createdAt || todayStr()).slice(0, 10)))].sort().reverse();
+    dates.forEach((date) => add(date === todayStr() ? '今天完成' : `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日完成`, tasks.filter((t) => (t.updatedAt || t.createdAt || todayStr()).slice(0, 10) === date)));
+  } else {
+    add('未完成', tasks.filter((t) => !t.completed));
+    add('已完成', tasks.filter((t) => t.completed));
+  }
+  return groups;
+}
+
+function emptyStateHtml(type) {
+  const icons = { myday: '☀', important: '★', planned: '📅', completed: '✅', trash: '🗑', search: '🔍', tag: '#', calendar: '🗓' };
+  let text = '暂无任务，点击添加开始记录';
+  if (type === 'myday') text = '今天还没有任务，添加一件小事开始吧';
+  else if (type === 'trash') text = '回收站是空的';
+  else if (type === 'search') text = '没有找到相关任务，试试调整关键词或筛选';
+  else if (type === 'tag') text = '这个标签还没有任务，点击添加';
+  else if (type === 'completed') text = '还没有已完成的任务';
+  else if (type === 'important') text = '还没有重要任务';
+  return `<div class="empty-state"><div class="empty-icon">${icons[type] || '📋'}</div><div class="empty-text">${text}</div>${type === 'trash' ? '' : '<button class="text-btn primary" data-empty-add type="button">＋ 添加任务</button>'}</div>`;
+}
+
 function renderContent() {
   const f = state.filter;
   if (f.type === 'calendar') { renderCalendar(); return; }
-
+  if (f.type === 'search') renderSearchFilters();
   const frag = [];
-  // 建议区（仅我的一天）
   if (f.type === 'myday') {
     const sugg = suggestions();
     if (sugg.length) {
-      frag.push('<div class="suggest-card"><div class="suggest-card-title">💡 建议（重要或今天截止的任务）</div>');
-      sugg.slice(0, 5).forEach((t) => {
-        frag.push(`<div class="suggest-row">
-          <span class="suggest-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
+      frag.push('<div class="suggest-card"><div class="suggest-card-title">💡 建议 · 重要或今天截止</div>');
+      sugg.slice(0, 3).forEach((t) => {
+        frag.push(`<div class="suggest-row"><span class="suggest-title">${t.important ? '⭐ ' : ''}${escapeHtml(t.title)}</span>
           ${t.dueDate ? `<span class="suggest-due${isOverdue(t.dueDate) ? ' overdue' : ''}">${fmtDue(t.dueDate)}</span>` : ''}
-          <button class="suggest-add" data-add-myday="${t.id}" type="button">＋ 加入</button>
-        </div>`);
+          <button class="suggest-add" data-add-myday="${t.id}" type="button">＋ 加入</button></div>`);
       });
       frag.push('</div>');
     }
   }
-
   const tasks = tasksOfView();
-  if (!tasks.length) {
-    const icons = { myday: '☀', important: '★', planned: '📅', completed: '✅', trash: '🗑', search: '🔍', tag: '#' };
-    const texts = { trash: '回收站是空的', search: '没有找到相关任务', tag: '这个标签还没有任务，点击右下角添加' };
-    frag.push(`<div class="empty-state"><div class="empty-icon">${icons[f.type] || '📋'}</div>
-      <div class="empty-text">${texts[f.type] || '暂无任务，点击右下角添加'}</div></div>`);
-  } else {
-    // 混合视图（如搜索含已完成）：未完成在前，完成态收入「已完成」分组
-    const mixed = tasks.some((t) => t.completed) && tasks.some((t) => !t.completed);
-    const ordered = mixed
-      ? [...tasks.filter((t) => !t.completed), ...tasks.filter((t) => t.completed)]
-      : tasks;
-    const doneCount = ordered.filter((t) => t.completed).length;
-    ordered.forEach((t, i) => {
-      if (mixed && t.completed && (i === 0 || !ordered[i - 1].completed)) {
-        frag.push(`<div class="group-header">已完成 (${doneCount})</div>`);
-      }
-      frag.push(taskCardHtml(t));
+  if (!tasks.length) frag.push(emptyStateHtml(f.type));
+  else {
+    groupTasks(tasks).forEach((g) => {
+      frag.push(`<div class="group-header">${escapeHtml(g.label)} (${g.tasks.length})</div>`);
+      frag.push(g.tasks.map(taskCardHtml).join(''));
     });
   }
   els.mainContent.innerHTML = frag.join('');
@@ -408,43 +451,42 @@ function renderContent() {
 function taskCardHtml(t) {
   const inTrash = state.filter.type === 'trash';
   const chips = taskChips(t);
-  let left, right;
+  let right;
   if (inTrash) {
-    left = '<span class="task-trash-icon">' + icon('delete') + '</span>';
     right = `<span class="task-trash-actions">
       <button class="text-btn" data-restore="${t.id}" type="button">恢复</button>
       <button class="text-btn danger" data-purge="${t.id}" type="button">彻底删除</button>
     </span>`;
   } else {
-    left = `<button class="task-check" data-toggle="${t.id}" type="button" title="${t.completed ? '标记未完成' : '标记完成'}">${icon(t.completed ? 'check_circle' : 'circle')}</button>`;
     right = t.important ? '<span class="task-star">★</span>' : '';
   }
   const selected = state.selectedTaskId === t.id ? ' selected' : '';
+  const check = inTrash ? '<span class="task-trash-icon">' + icon('delete') + '</span>'
+    : state.selectionMode
+      ? `<button class="task-check batch-check${state.selectedIds.has(t.id) ? ' checked' : ''}" data-select-task="${t.id}" type="button">${icon(state.selectedIds.has(t.id) ? 'check_circle' : 'circle')}</button>`
+      : `<button class="task-check" data-toggle="${t.id}" type="button" title="${t.completed ? '标记未完成' : '标记完成'}">${icon(t.completed ? 'check_circle' : 'circle')}</button>`;
   return `<div class="task-card${t.completed ? ' completed' : ''}${selected}" data-task="${t.id}">
-    ${left}
+    ${check}
     <div class="task-main">
-      <div class="task-title">${escapeHtml(t.title)}</div>
+      <div class="task-title" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</div>
       ${chips.length ? `<div class="task-chips">${chips.map((c) => `<span class="task-chip ${c.cls || ''}">${c.text}</span>`).join('')}</div>` : ''}
     </div>
     ${right}
   </div>`;
 }
 
-/** 卡片下方小字标签（对齐 buildTaskChips：我的一天 / 截止 / 提醒 / 重复） */
+/** 任务行 chips：日期 / 清单 / 标签 / 优先级，长标题由 CSS 单行省略 */
 function taskChips(t) {
   const today = todayStr();
   const chips = [];
-  if (t.myDayDate && t.myDayDate <= today) chips.push({ text: '☀ 我的一天' });
-  if (t.dueDate) {
-    const due = '📅 ' + fmtDue(t.dueDate, today) + (t.dueTime ? ' ' + t.dueTime + (t.dueEndTime ? '–' + t.dueEndTime : '') : '');
-    chips.push({ text: due, cls: isOverdue(t.dueDate, today) ? 'overdue' : '' });
-  }
-  if (t.reminderAt) chips.push({ text: '⏰ ' + t.reminderAt.slice(11, 16), cls: 'dim' });
-  if (t.repeatType && t.repeatType !== 'NONE') chips.push({ text: '🔁 ' + repeatLabel(t.repeatType), cls: 'dim' });
+  if (t.dueDate) chips.push({ text: '📅 ' + fmtDue(t.dueDate, today), cls: isOverdue(t.dueDate, today) ? 'overdue' : '' });
+  const list = listById(t.listId);
+  chips.push({ text: (list ? `${list.icon || '📄'} ${list.name}` : '未归类') + (t.dueTime ? ` · ${t.dueTime}` : ''), cls: 'list' });
   (t.tagIds || []).forEach((gid) => {
     const g = state.data.tags.get(gid);
     if (g && !g.deleted) chips.push({ text: '# ' + g.name, cls: 'tag' });
   });
+  if (t.important) chips.push({ text: '★ 高优先级', cls: 'priority' });
   return chips;
 }
 
@@ -453,9 +495,17 @@ function repeatLabel(key) { return (REPEAT_OPTIONS.find((o) => o.key === key) ||
 /* ---------------- 主界面交互（事件委托） ---------------- */
 /** 任务列表 / 我的一天面板共用的点击处理（宽屏右栏与中栏一致） */
 function onTaskListClick(e) {
-  if (Date.now() - gesture.lastSwipeAt < 300) return;  // 滑动刚结束，不触发点击
+  if (Date.now() - gesture.lastSwipeAt < 300) return;
+  if (e.target.closest('[data-empty-add]')) { openAddDialog(); return; }
+  const select = e.target.closest('[data-select-task]');
+  if (select) {
+    const id = select.dataset.selectTask;
+    if (state.selectedIds.has(id)) state.selectedIds.delete(id); else state.selectedIds.add(id);
+    renderContent(); renderBatchBar(); return;
+  }
   const addMyday = e.target.closest('[data-add-myday]');
   if (addMyday) { setMyDay(addMyday.dataset.addMyday, todayStr()); return; }
+  if (e.target.closest('[data-myday-add]')) { openAddDialog({ myDay: true }); return; }
   const restore = e.target.closest('[data-restore]');
   if (restore) { restoreTask(restore.dataset.restore); return; }
   const purge = e.target.closest('[data-purge]');
@@ -468,7 +518,13 @@ function onTaskListClick(e) {
   const toggle = e.target.closest('[data-toggle]');
   if (toggle) { toggleComplete(toggle.dataset.toggle); return; }
   const card = e.target.closest('[data-task]');
-  if (card && state.filter.type !== 'trash') openTask(card.dataset.task);
+  if (card && state.filter.type !== 'trash') {
+    if (state.selectionMode) {
+      const id = card.dataset.task;
+      if (state.selectedIds.has(id)) state.selectedIds.delete(id); else state.selectedIds.add(id);
+      renderContent(); renderBatchBar();
+    } else openTask(card.dataset.task);
+  }
 }
 
 function initMainEvents() {
@@ -493,7 +549,11 @@ function initMainEvents() {
 
   // 底部快速输入栏：回车 / 点发送即建（智能语法），与 FAB 弹窗互补
   $('quick-add-input').addEventListener('input', (e) => {
-    $('quick-add-send').disabled = !e.target.value.trim();
+    const value = e.target.value.trim();
+    $('quick-add-send').disabled = !value;
+    state.quickPreview = value ? parseSmartSyntax(value).parsed : [];
+    state.quickRemoved = [];
+    renderQuickPreview();
   });
   $('quick-add-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); quickCreate(); }
@@ -502,6 +562,8 @@ function initMainEvents() {
   $('btn-more').addEventListener('click', (e) => {
     e.stopPropagation();
     openMenu(e.currentTarget, [
+      { label: '批量选择', onClick: enterSelectionMode },
+      { label: '设置', onClick: openSettings },
       { label: '清除已完成任务', onClick: () => {
         openConfirm('清除已完成任务', '将删除所有已完成的任务（会同步到其他设备），确定吗？', '确定', true, clearCompleted);
       } },
@@ -521,10 +583,30 @@ function initMainEvents() {
     if (state.filter.type === 'search') { state.filter = { type: 'myday', listId: null, keyword: '', includeCompleted: false }; renderMain(); }
     $('search-input').focus();
   });
+  $('search-include').addEventListener('change', () => {
+    if (state.filter.type === 'search') {
+      state.filter.includeCompleted = $('search-include').checked;
+      renderMain();
+    }
+  });
+  $('search-filters').addEventListener('click', (e) => {
+    const list = e.target.closest('[data-filter-list]');
+    const tag = e.target.closest('[data-filter-tag]');
+    const extra = e.target.closest('[data-filter-priority], [data-filter-date], [data-filter-clear]');
+    if (list) state.searchFilters.listId = state.searchFilters.listId === list.dataset.filterList ? null : list.dataset.filterList;
+    else if (tag) state.searchFilters.tagId = state.searchFilters.tagId === tag.dataset.filterTag ? null : tag.dataset.filterTag;
+    else if (extra) {
+      if (extra.hasAttribute('data-filter-clear')) state.searchFilters = { listId: null, tagId: null, priority: null, date: null };
+      if (extra.dataset.filterPriority) state.searchFilters.priority = state.searchFilters.priority === extra.dataset.filterPriority ? null : extra.dataset.filterPriority;
+      if (extra.dataset.filterDate) state.searchFilters.date = state.searchFilters.date === extra.dataset.filterDate ? null : extra.dataset.filterDate;
+    } else return;
+    renderMain();
+  });
   $('btn-search-go').addEventListener('click', () => {
     const kw = $('search-input').value.trim();
     if (!kw) return;
     state.filter = { type: 'search', listId: null, keyword: kw, includeCompleted: $('search-include').checked };
+    state.searchFilters = { listId: null, tagId: null, priority: null, date: null };
     renderMain();
   });
 
@@ -533,6 +615,79 @@ function initMainEvents() {
 
   // 退出登录（抽屉内）
   $('btn-logout').addEventListener('click', logout);
+}
+
+function renderSearchFilters() {
+  const sf = state.searchFilters;
+  $('search-filters').classList.remove('hidden');
+  $('filter-lists').innerHTML = [...state.data.lists.values()].map((l) =>
+    `<button class="chip${sf.listId === l.id ? ' selected' : ''}" data-filter-list="${l.id}" type="button">${l.icon || '📄'} ${escapeHtml(l.name)}</button>`).join('');
+  $('filter-tags').innerHTML = [...state.data.tags.values()].filter((g) => !g.deleted).map((g) =>
+    `<button class="chip${sf.tagId === g.id ? ' selected' : ''}" data-filter-tag="${g.id}" type="button"># ${escapeHtml(g.name)}</button>`).join('');
+  $('filter-extra').querySelectorAll('[data-filter-priority], [data-filter-date]').forEach((b) => {
+    b.classList.toggle('selected', sf.priority === b.dataset.filterPriority || sf.date === b.dataset.filterDate);
+  });
+}
+
+function enterSelectionMode() {
+  if (state.filter.type === 'trash') { toast('回收站请使用行内恢复或删除'); return; }
+  state.selectionMode = true;
+  state.selectedIds.clear();
+  renderMain();
+}
+
+function renderBatchBar() {
+  els.batchBar.classList.toggle('hidden', !state.selectionMode);
+  $('batch-count').textContent = `已选 ${state.selectedIds.size} 项`;
+}
+
+function initBatchEvents() {
+  $('batch-close').addEventListener('click', () => { state.selectionMode = false; state.selectedIds.clear(); renderMain(); });
+  $('batch-all').addEventListener('click', () => {
+    const ids = tasksOfView().map((t) => t.id);
+    if (ids.every((id) => state.selectedIds.has(id))) state.selectedIds.clear(); else ids.forEach((id) => state.selectedIds.add(id));
+    renderMain();
+  });
+  $('batch-bar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-batch]');
+    if (!btn) return;
+    const ids = [...state.selectedIds];
+    if (!ids.length) { toast('请先选择任务'); return; }
+    const action = btn.dataset.batch;
+    if (action === 'complete') {
+      ids.forEach((id) => { const t = state.data.tasks.get(id); if (t && !t.completed) { t.completed = true; touch(t); } });
+      finishBatch(`已完成 ${ids.length} 个任务`);
+    } else if (action === 'delete') {
+      openConfirm('批量删除', `确定删除选中的 ${ids.length} 个任务吗？`, '删除', true, () => {
+        ids.forEach((id) => { const t = state.data.tasks.get(id); if (t) { t.deleted = true; touch(t); } });
+        finishBatch(`已删除 ${ids.length} 个任务`);
+      });
+    } else if (action === 'move') {
+      openMenu(btn, [...state.data.lists.values()].map((l) => ({ label: `${l.icon || '📄'} ${l.name}`, onClick: () => {
+        ids.forEach((id) => { const t = state.data.tasks.get(id); if (t) { t.listId = l.id; touch(t); } });
+        finishBatch(`已移动到「${l.name}」`);
+      } })));
+    } else if (action === 'tag') {
+      openMenu(btn, [...state.data.tags.values()].filter((g) => !g.deleted).map((g) => ({ label: `# ${g.name}`, onClick: () => {
+        ids.forEach((id) => { const t = state.data.tasks.get(id); if (t) { t.tagIds = [...new Set([...(t.tagIds || []), g.id])]; touch(t); } });
+        finishBatch(`已添加标签「${g.name}」`);
+      } })));
+    } else if (action === 'priority') {
+      openMenu(btn, [{ label: '★ 高优先级', onClick: () => batchPriority(ids, true) }, { label: '普通优先级', onClick: () => batchPriority(ids, false) }]);
+    }
+  });
+}
+
+function batchPriority(ids, important) {
+  ids.forEach((id) => { const t = state.data.tasks.get(id); if (t) { t.important = important; touch(t); } });
+  finishBatch(important ? '已设为高优先级' : '已设为普通优先级');
+}
+
+function finishBatch(message) {
+  state.selectionMode = false;
+  state.selectedIds.clear();
+  refreshAll();
+  toast(message);
 }
 
 function logout() {
@@ -606,24 +761,57 @@ function clearCompleted() {
 function fakeSync() {
   if (state.syncing) return;
   state.syncing = true;
+  state.syncStatus = 'syncing';
   $('btn-sync').classList.add('spinning');
   els.viewSync.textContent = '正在同步…';
   setTimeout(() => {
     state.syncing = false;
+    state.syncStatus = 'idle';
     $('btn-sync').classList.remove('spinning');
     state.lastSyncText = '刚刚同步 ' + nowHM();
     els.viewSync.textContent = state.lastSyncText;
     toast('同步完成（模拟）');
+    if (state.screen === 'settings') renderSettings();
   }, 1200);
 }
 
 /* ---------------- 底部快速输入栏（提案） ----------------
  * 复用添加任务弹窗的智能语法解析；清单 / 标签继承当前视图预填。 */
+function renderQuickPreview() {
+  let box = $('quick-preview');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'quick-preview';
+    box.className = 'quick-preview hidden';
+    $('quick-add').before(box);
+    box.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-quick-remove]');
+      if (!btn) return;
+      state.quickRemoved.push(Number(btn.dataset.quickRemove));
+      renderQuickPreview();
+    });
+  }
+  const visible = state.quickPreview.filter((_, i) => !state.quickRemoved.includes(i));
+  box.classList.toggle('hidden', !visible.length);
+  box.innerHTML = visible.length ? '<span class="quick-preview-label">识别</span>' + visible.map((label) =>
+    `<button class="chip quick-chip" data-quick-remove="${state.quickPreview.indexOf(label)}" type="button" title="点击取消识别">${escapeHtml(label)} ×</button>`).join('') : '';
+}
+
 function quickCreate() {
   const input = $('quick-add-input');
-  const raw = input.value.trim();
+  let raw = input.value.trim();
   if (!raw) { input.focus(); return; }
   const p = parseSmartSyntax(raw);
+  if (p.tokens) {
+    state.quickRemoved.forEach((i) => {
+      const token = p.tokens[i];
+      if (token && token.raw) raw = raw.replace(token.raw, ' ');
+    });
+    const remaining = parseSmartSyntax(raw);
+    Object.keys(p).forEach((key) => { if (key !== 'parsed' && key !== 'tokens' && key !== 'title') p[key] = remaining[key]; });
+    p.title = remaining.title || raw.trim();
+    p.parsed = remaining.parsed;
+  }
   const t = {
     id: newId('t'),
     listId: p.listId ?? (state.filter.type === 'list' ? state.filter.listId : null),
@@ -648,6 +836,9 @@ function quickCreate() {
   };
   state.data.tasks.set(t.id, t);
   input.value = '';
+  state.quickPreview = [];
+  state.quickRemoved = [];
+  renderQuickPreview();
   $('quick-add-send').disabled = true;
   refreshAll();
   toast(p.parsed.length ? `✨ 已识别：${p.parsed.join('、')}` : `已添加「${t.title}」`);
@@ -758,6 +949,7 @@ function renderRail() {
 
   html += `<div class="rail-foot">
     <button class="rail-item" data-rail="new-list" type="button"><span class="rail-icon">＋</span><span class="rail-label">新建清单</span></button>
+    <button class="rail-item" data-rail="settings" type="button"><span class="rail-icon">⚙</span><span class="rail-label">设置</span></button>
     <button class="rail-item" data-rail="logout" type="button"><span class="rail-icon">🚪</span><span class="rail-label">退出</span></button>
   </div>`;
   els.rail.innerHTML = html;
@@ -781,6 +973,7 @@ function initRailEvents() {
     const rail = e.target.closest('[data-rail]');
     if (!rail) return;
     if (rail.dataset.rail === 'new-list') openListDialog(null);
+    else if (rail.dataset.rail === 'settings') openSettings();
     else if (rail.dataset.rail === 'logout') logout();
   });
 }
@@ -838,6 +1031,7 @@ function initDrawerEvents() {
   $('btn-new-list').addEventListener('click', () => openListDialog(null));
   $('btn-new-tag').addEventListener('click', () => openTagManageDialog());
   $('btn-manage-tags').addEventListener('click', () => openTagManageDialog());
+  $('btn-settings').addEventListener('click', openSettings);
 }
 
 /* ---------------- 日历视图（提案：对齐 Web 端） ---------------- */
@@ -861,6 +1055,8 @@ function calToolbarHtml(title) {
       <div class="cal-view-switch">
         <button class="cal-view-btn${state.calView === 'month' ? ' active' : ''}" data-calview="month" type="button">月</button>
         <button class="cal-view-btn${state.calView === 'week' ? ' active' : ''}" data-calview="week" type="button">周</button>
+        <button class="cal-view-btn${state.calView === 'day' ? ' active' : ''}" data-calview="day" type="button">日</button>
+        <button class="cal-view-btn${state.calView === 'agenda' ? ' active' : ''}" data-calview="agenda" type="button">议程</button>
       </div>
       <button class="cal-nav-btn" data-cal="prev" type="button">‹</button>
       <button class="cal-today-btn" data-cal="today" type="button">今天</button>
@@ -870,7 +1066,10 @@ function calToolbarHtml(title) {
 }
 
 function renderCalendar() {
-  if (state.calView === 'week') renderWeekGrid(); else renderMonthGrid();
+  if (state.calView === 'week') renderWeekGrid();
+  else if (state.calView === 'day') renderDayAgenda(true);
+  else if (state.calView === 'agenda') renderDayAgenda(false);
+  else renderMonthGrid();
   bindCalendarEvents();
 }
 
@@ -994,6 +1193,39 @@ function renderWeekGrid() {
   if (scroll) scroll.scrollTop = Math.max(0, (new Date().getHours() - 2) * WEEK_ROW_H);
 }
 
+function renderDayAgenda(dayOnly) {
+  const today = todayStr();
+  const tasks = calendarTasks().filter((t) => dayOnly ? t.dueDate === state.calAnchor : t.dueDate >= state.calAnchor)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99'));
+  let html = calToolbarHtml(dayOnly ? fmtDue(state.calAnchor) : '议程 · 从所选日期起');
+  html += '<div class="agenda-hint">长按任务可打开改期面板</div>';
+  if (!tasks.length) html += emptyStateHtml('calendar');
+  const dates = [...new Set(tasks.map((t) => t.dueDate))];
+  dates.forEach((date) => {
+    html += `<div class="agenda-date">${date === today ? '今天' : fmtDue(date)}<span>${date.slice(5)}</span></div>`;
+    html += tasks.filter((t) => t.dueDate === date).map((t) => `<div class="agenda-row${t.completed ? ' completed' : ''}" data-cal-task="${t.id}" tabindex="0">
+      <span class="agenda-time">${t.dueTime || '全天'}${t.dueEndTime ? `<small>${t.dueEndTime}</small>` : ''}</span>
+      <span class="agenda-title">${t.important ? '★ ' : ''}${escapeHtml(t.title)}</span>
+      ${taskChips(t).map((c) => `<span class="task-chip ${c.cls || ''}">${c.text}</span>`).join('')}
+    </div>`).join('');
+  });
+  els.mainContent.innerHTML = html;
+}
+
+let calPressTimer = null;
+function bindCalendarLongPress() {
+  els.mainContent.querySelectorAll('[data-cal-task]').forEach((el) => {
+    el.addEventListener('pointerdown', () => {
+      clearTimeout(calPressTimer);
+      delete el.dataset.longPressed;
+      calPressTimer = setTimeout(() => { el.dataset.longPressed = '1'; openReschedule(el.dataset.calTask); }, 550);
+    });
+    el.addEventListener('pointerup', () => clearTimeout(calPressTimer));
+    el.addEventListener('pointerleave', () => clearTimeout(calPressTimer));
+    el.addEventListener('pointercancel', () => clearTimeout(calPressTimer));
+  });
+}
+
 function bindCalendarEvents() {
   // 工具栏（切换 / 前后导航 / 今天）
   els.mainContent.querySelectorAll('[data-calview]').forEach((btn) => {
@@ -1008,7 +1240,11 @@ function bindCalendarEvents() {
 
   // 点任务 chip → 详情
   els.mainContent.querySelectorAll('[data-cal-task]').forEach((el) => {
-    el.addEventListener('click', (e) => { e.stopPropagation(); openTask(el.dataset.calTask); });
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (el.dataset.longPressed === '1') { el.dataset.longPressed = '0'; return; }
+      openTask(el.dataset.calTask);
+    });
   });
   // 点日期空格 → 新建该日任务
   els.mainContent.querySelectorAll('.cal-cell[data-cal-date], .week-allday-cell[data-cal-date], .week-day-col[data-cal-date]').forEach((el) => {
@@ -1027,14 +1263,72 @@ function bindCalendarEvents() {
       openAddDialog({ date, time: `${String(h).padStart(2, '0')}:00`, endTime: `${String(Math.min(h + 1, 23)).padStart(2, '0')}:00` });
     });
   });
+  bindCalendarLongPress();
 }
 
 /** 日历前后导航（月视图 ±1 月，周视图 ±7 天） */
 function calShift(sign) {
   if (state.calView === 'week') return addDaysStr(state.calAnchor, sign * 7);
+  if (state.calView === 'day' || state.calView === 'agenda') return addDaysStr(state.calAnchor, sign);
   const [y, m] = state.calAnchor.slice(0, 7).split('-').map(Number);
   const dt = new Date(y, m - 1 + sign, 1);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/* ---------------- 长按改期 ---------------- */
+let rescheduleTaskId = null;
+let rescheduleDate = null;
+
+function openReschedule(id) {
+  const t = state.data.tasks.get(id);
+  if (!t) return;
+  rescheduleTaskId = id;
+  rescheduleDate = t.dueDate || todayStr();
+  $('reschedule-task').textContent = t.title;
+  renderReschedule();
+  openDialog('dlg-reschedule');
+}
+
+function renderReschedule() {
+  const date = rescheduleDate;
+  $('reschedule-chips').innerHTML = [
+    ['today', '今天'], ['tomorrow', '明天'], ['weekend', '本周末'], ['nextweek', '下周'], ['none', '无日期'],
+  ].map(([key, label]) => `<button class="chip${key !== 'none' && key !== 'today' && key !== 'tomorrow' && key !== 'weekend' && key !== 'nextweek' ? '' : ''}" data-reschedule="${key}" type="button">${label}</button>`).join('');
+  $('reschedule-pick').querySelector('strong').textContent = date ? fmtDue(date) : '无日期';
+}
+
+function initReschedule() {
+  $('reschedule-chips').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-reschedule]');
+    if (!btn) return;
+    const today = todayStr();
+    const key = btn.dataset.reschedule;
+    if (key === 'none') rescheduleDate = null;
+    else if (key === 'today') rescheduleDate = today;
+    else if (key === 'tomorrow') rescheduleDate = addDaysStr(today, 1);
+    else if (key === 'nextweek') rescheduleDate = addDaysStr(today, 7);
+    else if (key === 'weekend') {
+      const [y, m, d] = today.split('-').map(Number);
+      const diff = (6 - new Date(y, m - 1, d).getDay() + 7) % 7 || 7;
+      rescheduleDate = addDaysStr(today, diff);
+    }
+    renderReschedule();
+  });
+  $('reschedule-pick').addEventListener('click', () => openDatePicker('计划日期', rescheduleDate || todayStr(), (date) => {
+    rescheduleDate = date;
+    renderReschedule();
+  }));
+  $('reschedule-ok').addEventListener('click', () => {
+    const t = state.data.tasks.get(rescheduleTaskId);
+    if (t) {
+      t.dueDate = rescheduleDate;
+      if (!rescheduleDate) { t.dueTime = null; t.dueEndTime = null; }
+      touch(t);
+      refreshAll();
+      toast(rescheduleDate ? `已改期到 ${fmtDue(rescheduleDate)}` : '已取消计划日期');
+    }
+    closeDialog();
+  });
 }
 
 /* ---------------- 标签 ---------------- */
@@ -1251,16 +1545,13 @@ function renderMyDay() {
       <div class="myday-progress-sub">${pending.length ? `还有 ${pending.length} 个任务待完成` : '今天的任务都完成了 🎉'}</div>
     </div>`;
 
-  if (pending.length) {
-    html += '<div class="group-header">待完成</div>';
-    html += pending.map((t) => taskCardHtml(t)).join('');
-  } else if (!all.length) {
+  if (!all.length) {
     html += `<div class="empty-state"><div class="empty-icon">☀</div>
-      <div class="empty-text">今天还没有任务<br>在中间列表添加，或从下方建议加入</div></div>`;
+      <div class="empty-text">今天还没有任务<br>添加一件小事，或从下方建议加入</div></div>`;
   }
 
-  // 建议区：中栏正处于「我的一天」视图时不再重复展示（该视图自己带建议卡）
-  const sugg = state.filter.type === 'myday' ? [] : suggestions();
+  // 右栏只展示概览、建议和添加入口，不复制左侧任务列表。
+  const sugg = suggestions();
   if (sugg.length) {
     html += '<div class="group-header">建议</div>';
     html += `<div class="suggest-card"><div class="suggest-card-title">💡 重要或今天截止的任务，一键加入我的一天</div>`;
@@ -1275,10 +1566,10 @@ function renderMyDay() {
   }
 
   if (done.length) {
-    html += `<div class="group-header">已完成 (${done.length})</div>`;
-    html += done.map((t) => taskCardHtml(t)).join('');
+    html += `<div class="myday-done-note">✓ 今天已完成 ${done.length} 项</div>`;
   }
 
+  html += `<button class="myday-add-btn" data-myday-add type="button">＋ 添加今天要做的事</button>`;
   els.mydayBody.innerHTML = html;
 }
 
@@ -1321,6 +1612,7 @@ function renderDetail() {
        ${t.reminderAt ? '<button class="detail-row-clear" data-row-clear="reminder" type="button">清除</button>' : ''}<span class="detail-row-icon">⏰</span>`,
       'row-reminder')}
     ${detailRow('重复', `<span class="detail-row-value">${repeatLabel(t.repeatType)}</span><span class="detail-caret">▾</span>`, 'row-repeat')}
+    ${detailRow('优先级', `<span class="detail-row-value${t.important ? ' priority-text' : ''}">${t.important ? '★ 高优先级' : '普通优先级'}</span><span class="detail-caret">▾</span>`, 'row-priority')}
     <hr class="detail-divider">
     <div class="detail-section-title">备注</div>
     <div class="otf detail-notes-box"><textarea id="detail-notes" placeholder="添加备注…">${escapeHtml(t.notes || '')}</textarea></div>
@@ -1477,6 +1769,13 @@ function initDetailRowEvents() {
         });
         return;
       }
+      if (key === 'row-priority') {
+        openMenu(row.querySelector('.detail-row-content'), [
+          { label: '★ 高优先级', checked: t.important, onClick: () => { t.important = true; touch(t); renderDetail(); } },
+          { label: '普通优先级', checked: !t.important, onClick: () => { t.important = false; touch(t); renderDetail(); } },
+        ]);
+        return;
+      }
       if (key === 'row-repeat') {
         openMenu(row.querySelector('.detail-row-content'), REPEAT_OPTIONS.map((o) => ({
           label: o.label,
@@ -1544,41 +1843,94 @@ function openListMenu(t) {
 
 /* ---------------- 添加任务对话框（支持智能语法） ---------------- */
 const SMART_SYNTAX_RE = /[!！]|今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|每周|每月|每年|我的一天|#|@|\d+\s*[点:：]/;
-let addPrefill = null; // 日历点选预填 { date, time, endTime }
+let addPrefill = null;
 let addListChoice = null;
-let addTagDraft = [];  // 添加任务弹窗的草稿标签 id
+let addTagDraft = [];
+let addDraft = null;
+let addDismissed = [];
+
+function blankAddDraft(prefill) {
+  return {
+    notes: '', dueDate: prefill && prefill.date || null, dueTime: prefill && prefill.time || null,
+    dueEndTime: prefill && prefill.endTime || null, reminderAt: null, repeatType: 'NONE',
+    important: !!(prefill && prefill.important), steps: [], myDay: !!(prefill && prefill.myDay),
+  };
+}
 
 function openAddDialog(prefill = null) {
   addPrefill = prefill;
   addListChoice = state.filter.type === 'list' ? state.filter.listId : null;
   addTagDraft = state.filter.type === 'tag' ? [state.filter.tagId] : [];
+  addDraft = blankAddDraft(prefill);
+  addDismissed = [];
   $('add-input').value = '';
+  $('add-notes').value = '';
+  $('add-step-input').value = '';
   $('add-ok').disabled = true;
   $('add-syntax-hint').classList.add('hidden');
-  const prefillBox = $('add-prefill');
-  if (prefill && prefill.date) {
-    const [y, m, d] = prefill.date.split('-').map(Number);
-    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(y, m - 1, d).getDay()];
-    let text = `将创建到：${m}月${d}日（${week}）`;
-    if (prefill.time) text += ` ${prefill.time}${prefill.endTime ? '–' + prefill.endTime : ''}`;
-    prefillBox.textContent = text;
-    prefillBox.classList.remove('hidden');
-  } else {
-    prefillBox.classList.add('hidden');
-  }
+  $('add-preview').classList.add('hidden');
+  renderAddPrefill();
   renderAddLists();
   renderAddTags();
+  renderAddOptions();
   openDialog('dlg-add');
   setTimeout(() => $('add-input').focus(), 50);
 }
 
+function renderAddPrefill() {
+  const p = addPrefill;
+  const box = $('add-prefill');
+  if (p && p.date) {
+    const [y, m, d] = p.date.split('-').map(Number);
+    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(y, m - 1, d).getDay()];
+    let text = `将创建到：${m}月${d}日（${week}）`;
+    if (p.time) text += ` ${p.time}${p.endTime ? '–' + p.endTime : ''}`;
+    box.textContent = text;
+    box.classList.remove('hidden');
+  } else box.classList.add('hidden');
+}
+
 function renderAddLists() {
   const lists = [...state.data.lists.values()].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-  const html = [`<div class="radio-row${addListChoice == null ? ' selected' : ''}" data-addlist=""><span class="radio-dot"></span>未归类</div>`];
-  lists.forEach((l) => {
-    html.push(`<div class="radio-row${addListChoice === l.id ? ' selected' : ''}" data-addlist="${l.id}"><span class="radio-dot"></span>${l.icon || '📄'} ${escapeHtml(l.name)}</div>`);
-  });
-  $('add-lists').innerHTML = html.join('');
+  $('add-lists').innerHTML = `<button class="chip${addListChoice == null ? ' selected' : ''}" data-addlist="" type="button">未归类</button>` + lists.map((l) =>
+    `<button class="chip${addListChoice === l.id ? ' selected' : ''}" data-addlist="${l.id}" type="button">${l.icon || '📄'} ${escapeHtml(l.name)}</button>`).join('');
+}
+
+const DATE_CHOICES = [
+  { key: 'none', label: '无日期' }, { key: 'today', label: '今天' }, { key: 'tomorrow', label: '明天' },
+  { key: 'after', label: '后天' }, { key: 'week', label: '下周' },
+];
+const REMINDER_CHOICES = [
+  { key: 'none', label: '不提醒' }, { key: 'ontime', label: '准时' }, { key: 'before10', label: '提前 10 分钟' },
+  { key: 'before30', label: '提前 30 分钟' }, { key: 'hour', label: '提前 1 小时' }, { key: 'day', label: '提前 1 天' },
+];
+
+function renderAddOptions() {
+  const d = addDraft;
+  const date = d.dueDate;
+  let dateKey = 'none';
+  if (date === todayStr()) dateKey = 'today';
+  else if (date === addDaysStr(todayStr(), 1)) dateKey = 'tomorrow';
+  else if (date === addDaysStr(todayStr(), 2)) dateKey = 'after';
+  else if (date === addDaysStr(todayStr(), 7)) dateKey = 'week';
+  $('add-date-chips').innerHTML = DATE_CHOICES.map((c) => `<button class="chip${dateKey === c.key || (c.key === 'none' && date && !['today', 'tomorrow', 'after', 'week'].includes(dateKey)) ? ' selected' : ''}" data-add-date="${c.key}" type="button">${c.label}</button>`).join('') + (date ? `<button class="chip" data-add-date="pick" type="button">${fmtDue(date)} · 更改</button>` : '');
+  $('add-start-time').querySelector('strong').textContent = d.dueTime || '设置时间';
+  $('add-end-time').querySelector('strong').textContent = d.dueEndTime || '设置时间';
+  $('add-repeat').querySelector('strong').textContent = repeatLabel(d.repeatType);
+  $('add-priority').querySelector('strong').textContent = d.important ? '★ 高优先级' : '普通';
+  $('add-reminder-chips').innerHTML = REMINDER_CHOICES.map((c) => `<button class="chip${(d.reminderAt ? 'custom' : 'none') === c.key ? ' selected' : ''}" data-add-reminder="${c.key}" type="button">${c.label}</button>`).join('');
+  $('add-steps').innerHTML = d.steps.map((s, i) => `<div class="add-step-row"><span>${i + 1}. ${escapeHtml(s)}</span><button class="icon-btn-sm" data-remove-add-step="${i}" type="button">${icon('clear')}</button></div>`).join('');
+}
+
+function reminderFor(choice) {
+  const d = addDraft;
+  if (choice === 'none') return null;
+  if (choice === 'ontime') return `${d.dueDate || todayStr()}T${d.dueTime || '09:00'}`;
+  const minutes = { before10: 10, before30: 30, hour: 60, day: 1440 }[choice];
+  const [y, m, day] = (d.dueDate || todayStr()).split('-').map(Number);
+  const [h, min] = (d.dueTime || '09:00').split(':').map(Number);
+  const dt = new Date(y, m - 1, day, h, min - minutes);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}T${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
 }
 
 function initAddDialog() {
@@ -1586,6 +1938,7 @@ function initAddDialog() {
     const v = e.target.value;
     $('add-ok').disabled = !v.trim();
     $('add-syntax-hint').classList.toggle('hidden', !SMART_SYNTAX_RE.test(v));
+    renderAddPreview();
   });
   $('add-lists').addEventListener('click', (e) => {
     const row = e.target.closest('[data-addlist]');
@@ -1595,42 +1948,119 @@ function initAddDialog() {
   });
   $('add-tag-pick').addEventListener('click', () => openTagPickDialog({ draft: addTagDraft }));
   $('add-ok').addEventListener('click', createFromAddDialog);
+  $('add-date-chips').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-add-date]');
+    if (!btn) return;
+    const key = btn.dataset.addDate;
+    if (key === 'pick') { openDatePicker('计划日期', addDraft.dueDate || todayStr(), (date) => { addDraft.dueDate = date; renderAddOptions(); }); return; }
+    addDraft.dueDate = { none: null, today: todayStr(), tomorrow: addDaysStr(todayStr(), 1), after: addDaysStr(todayStr(), 2), week: addDaysStr(todayStr(), 7) }[key];
+    if (!addDraft.dueDate) { addDraft.dueTime = null; addDraft.dueEndTime = null; }
+    renderAddOptions();
+  });
+  $('add-start-time').addEventListener('click', () => openTimePicker('开始时间', addDraft.dueTime || '09:00', (hm) => {
+    addDraft.dueTime = hm;
+    if (addDraft.dueEndTime && toMin(addDraft.dueEndTime) <= toMin(hm)) addDraft.dueEndTime = addMinutes(hm, 60);
+    renderAddOptions();
+  }));
+  $('add-end-time').addEventListener('click', () => openTimePicker('结束时间', addDraft.dueEndTime || addMinutes(addDraft.dueTime || '09:00', 60), (hm) => { addDraft.dueEndTime = hm; renderAddOptions(); }));
+  $('add-reminder-chips').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-add-reminder]');
+    if (!btn) return;
+    addDraft.reminderAt = reminderFor(btn.dataset.addReminder);
+    renderAddOptions();
+  });
+  $('add-repeat').addEventListener('click', (e) => openMenu(e.currentTarget, REPEAT_OPTIONS.map((o) => ({ label: o.label, checked: addDraft.repeatType === o.key, onClick: () => { addDraft.repeatType = o.key; renderAddOptions(); } }))));
+  $('add-priority').addEventListener('click', (e) => openMenu(e.currentTarget, [
+    { label: '普通', checked: !addDraft.important, onClick: () => { addDraft.important = false; renderAddOptions(); } },
+    { label: '★ 高优先级', checked: addDraft.important, onClick: () => { addDraft.important = true; renderAddOptions(); } },
+  ]));
+  const addStep = () => {
+    const input = $('add-step-input');
+    const title = input.value.trim();
+    if (!title) return;
+    addDraft.steps.push(title);
+    input.value = '';
+    renderAddOptions();
+  };
+  $('add-step-ok').addEventListener('click', addStep);
+  $('add-step-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addStep(); } });
+  $('add-steps').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove-add-step]');
+    if (!btn) return;
+    addDraft.steps.splice(Number(btn.dataset.removeAddStep), 1);
+    renderAddOptions();
+  });
+  $('add-preview').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-add-dismiss]');
+    if (!btn) return;
+    addDismissed.push(Number(btn.dataset.addDismiss));
+    renderAddPreview();
+  });
+}
+
+function addTokens(raw) {
+  return (parseSmartSyntax(raw).tokens || []).filter((_, i) => !addDismissed.includes(i));
+}
+
+function currentAddParse(raw) {
+  let cleaned = raw;
+  addDismissed.forEach((i) => {
+    const token = (parseSmartSyntax(raw).tokens || [])[i];
+    if (token && token.raw) cleaned = cleaned.replace(token.raw, ' ');
+  });
+  const parsed = parseSmartSyntax(cleaned);
+  // 已取消的识别仍保留在标题里，但不会写入任务字段。
+  parsed.title = cleaned.replace(/\s{2,}/g, ' ').trim();
+  return parsed;
+}
+
+function renderAddPreview() {
+  const raw = $('add-input').value;
+  const allTokens = parseSmartSyntax(raw).tokens || [];
+  const tokens = allTokens.filter((_, i) => !addDismissed.includes(i));
+  const box = $('add-preview');
+  box.classList.toggle('hidden', !tokens.length);
+  box.innerHTML = tokens.map((t) => `<button class="chip quick-chip" data-add-dismiss="${allTokens.indexOf(t)}" type="button" title="点击取消识别">${escapeHtml(t.label)} ×</button>`).join('');
 }
 
 /** 模拟 SmartParseUtil 解析（真实环境由 POST /api/tasks/parse-smart 完成） */
 function parseSmartSyntax(raw) {
   let title = raw;
-  const out = { parsed: [] };
+  const out = { parsed: [], tokens: [] };
   const today = todayStr();
+  const recognize = (label, token, key, value) => {
+    out.parsed.push(label);
+    out.tokens.push({ label, raw: token, key, value });
+    if (key) out[key] = value;
+    title = title.replace(token, ' ');
+  };
 
-  // 标签：#标签名（可多个）
   let tagMatch;
   while ((tagMatch = title.match(/#([^\s#]+)/u))) {
     const name = tagMatch[1];
     let g = [...state.data.tags.values()].find((x) => !x.deleted && x.name === name);
-    if (!g) { g = createTag(name); }
+    if (!g) g = createTag(name);
     if (g) {
       out.tagIds = out.tagIds || [];
       if (!out.tagIds.includes(g.id)) out.tagIds.push(g.id);
-      out.parsed.push(`标签「${g.name}」`);
-    }
-    title = title.replace(tagMatch[0], ' ');
+      recognize(`标签「${g.name}」`, tagMatch[0]);
+    } else title = title.replace(tagMatch[0], ' ');
   }
-  // 清单：@清单名
   const listMatch = title.match(/@([^\s@]+)/u);
   if (listMatch) {
     const l = [...state.data.lists.values()].find((x) => x.name === listMatch[1]);
-    if (l) { out.listId = l.id; out.parsed.push(`清单「${l.name}」`); }
-    title = title.replace(listMatch[0], ' ');
+    if (l) recognize(`清单「${l.name}」`, listMatch[0], 'listId', l.id);
+    else title = title.replace(listMatch[0], ' ');
   }
-  if (/[!！]/.test(title)) { out.important = true; out.parsed.push('星标'); title = title.replace(/[!！]/g, ''); }
-  if (/我的一天/.test(title)) { out.myDayDate = today; out.parsed.push('我的一天'); title = title.replace(/我的一天/g, ''); }
-  if (/每周/.test(title)) { out.repeatType = 'WEEKLY'; out.parsed.push('每周'); title = title.replace(/每周/g, ''); }
-  if (/每月/.test(title)) { out.repeatType = 'MONTHLY'; out.parsed.push('每月'); title = title.replace(/每月/g, ''); }
-  if (/每年/.test(title)) { out.repeatType = 'YEARLY'; out.parsed.push('每年'); title = title.replace(/每年/g, ''); }
-  if (/今天/.test(title)) { out.dueDate = today; out.parsed.push('今天'); title = title.replace(/今天/g, ''); }
-  else if (/明天/.test(title)) { out.dueDate = addDaysStr(today, 1); out.parsed.push('明天'); title = title.replace(/明天/g, ''); }
-  else if (/后天/.test(title)) { out.dueDate = addDaysStr(today, 2); out.parsed.push('后天'); title = title.replace(/后天/g, ''); }
+  if (/[!！]/.test(title)) {
+    recognize('星标', title.match(/[!！]/)[0], 'important', true);
+    title = title.replace(/[!！]/g, ' ');
+  }
+  if (/我的一天/.test(title)) recognize('我的一天', '我的一天', 'myDayDate', today);
+  const repeat = ['每周', '每月', '每年'].find((x) => title.includes(x));
+  if (repeat) recognize(repeat, repeat, 'repeatType', { 每周: 'WEEKLY', 每月: 'MONTHLY', 每年: 'YEARLY' }[repeat]);
+  const day = ['今天', '明天', '后天'].find((x) => title.includes(x));
+  if (day) recognize(day, day, 'dueDate', addDaysStr(today, ['今天', '明天', '后天'].indexOf(day)));
   else {
     const weekMatch = title.match(/(?:周|星期)([一二三四五六日天])/);
     if (weekMatch) {
@@ -1639,18 +2069,23 @@ function parseSmartSyntax(raw) {
       const [y, m, d] = today.split('-').map(Number);
       let diff = (target - new Date(y, m - 1, d).getDay() + 7) % 7;
       if (diff === 0) diff = 7;
-      out.dueDate = addDaysStr(today, diff);
-      out.parsed.push('周' + weekMatch[1]);
-      title = title.replace(weekMatch[0], '');
+      recognize('周' + weekMatch[1], weekMatch[0], 'dueDate', addDaysStr(today, diff));
     }
   }
-  const timeMatch = title.match(/(\d{1,2})\s*[点:：]\s*(半|\d{1,2})?/);
+  const timeMatch = title.match(/(上午|早上|中午|下午|晚上|傍晚)?\s*(\d{1,2})\s*[点:：]\s*(半|\d{1,2})?/);
   if (timeMatch) {
-    const h = Number(timeMatch[1]);
-    const mm = timeMatch[2] === '半' ? 30 : Number(timeMatch[2] || 0);
-    out.dueTime = `${String(Math.min(h, 23)).padStart(2, '0')}:${String(Math.min(mm, 59)).padStart(2, '0')}`;
-    out.parsed.push(out.dueTime);
-    title = title.replace(timeMatch[0], '');
+    const meridian = timeMatch[1];
+    let h = Number(timeMatch[2]);
+    const mm = timeMatch[3] === '半' ? 30 : Number(timeMatch[3] || 0);
+    // 中文待办语境里未带上/下午的 1–6 点通常指下午；显式午间标记仍按字面处理。
+    if (meridian) {
+      if ((meridian === '下午' || meridian === '晚上' || meridian === '傍晚') && h < 12) h += 12;
+      if ((meridian === '上午' || meridian === '早上') && h === 12) h = 0;
+    } else if (h >= 1 && h <= 6) {
+      h += 12;
+    }
+    const hm = `${String(Math.min(h, 23)).padStart(2, '0')}:${String(Math.min(mm, 59)).padStart(2, '0')}`;
+    recognize(hm, timeMatch[0], 'dueTime', hm);
   }
   out.title = title.replace(/\s{2,}/g, ' ').trim();
   return out;
@@ -1658,35 +2093,37 @@ function parseSmartSyntax(raw) {
 
 function createFromAddDialog() {
   const raw = $('add-input').value.trim();
-  if (!raw) return;
-  const p = parseSmartSyntax(raw);
+  if (!raw || !addDraft) return;
+  const p = currentAddParse(raw);
+  const d = addDraft;
   const t = {
     id: newId('t'),
     listId: p.listId ?? addListChoice ?? null,
     title: p.title || raw,
-    notes: null,
-    dueDate: p.dueDate ?? (addPrefill && addPrefill.date) ?? null,
-    dueTime: p.dueTime ?? (addPrefill && addPrefill.time) ?? null,
-    dueEndTime: (!p.dueTime && addPrefill && addPrefill.endTime) ? addPrefill.endTime : null,
-    reminderAt: null,
-    important: !!p.important,
-    // 我的一天视图下创建自动加入我的一天（对齐 MainViewModel.createTask）
-    myDayDate: p.myDayDate ?? (state.filter.type === 'myday' ? todayStr() : null),
+    notes: $('add-notes').value.trim() || null,
+    dueDate: p.dueDate ?? d.dueDate,
+    dueTime: p.dueTime ?? d.dueTime,
+    dueEndTime: d.dueEndTime,
+    reminderAt: d.reminderAt,
+    important: p.important || d.important,
+    myDayDate: p.myDayDate ?? (d.myDay || state.filter.type === 'myday' ? todayStr() : null),
     completed: false,
-    repeatType: p.repeatType || 'NONE',
+    repeatType: p.repeatType || d.repeatType || 'NONE',
     repeatInterval: 1,
     deleted: false,
-    // 标签：视图预填（当前标签视图）+ 语法解析的标签，合并去重
     tagIds: [...new Set([...addTagDraft, ...(p.tagIds || [])])],
     sortOrder: liveTasks().length * 10 + 10,
     createdAt: `${todayStr()}T${nowHM()}:00`,
     updatedAt: `${todayStr()}T${nowHM()}:00`,
   };
   state.data.tasks.set(t.id, t);
+  d.steps.forEach((title, i) => {
+    const id = newId('s');
+    state.data.steps.set(id, { id, taskId: t.id, title, completed: false, sortOrder: (i + 1) * 10 });
+  });
   closeDialog();
-  renderMain();
-  renderDrawer();
-  toast(p.parsed.length ? `✨ 已识别：${p.parsed.join('、')}` : `已添加「${t.title}」`);
+  refreshAll();
+  toast(p.parsed.length ? `已添加「${t.title}」· 识别 ${p.parsed.length} 项` : `已添加「${t.title}」`);
 }
 
 /* ---------------- 清单编辑 / 新建对话框 ---------------- */
@@ -2039,7 +2476,8 @@ function openMenu(anchor, items, align = 'left') {
 function initMenuLayer() {
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.menu') && !e.target.closest('#btn-sort') && !e.target.closest('#btn-more') &&
-        !e.target.closest('[data-row]')) {
+        !e.target.closest('[data-row]') && !e.target.closest('.batch-bar') && !e.target.closest('#dlg-add') &&
+        !e.target.closest('#dlg-reschedule')) {
       closeMenu();
     }
   });
@@ -2068,6 +2506,85 @@ function toast(msg, actionText, onAction) {
   toastTimer = setTimeout(() => els.snackbar.classList.add('hidden'), 2600);
 }
 
+/* ---------------- 设置（本地模拟） ---------------- */
+function applyAppearance() {
+  const dark = state.appearance === 'dark' || (state.appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  state.theme = dark ? 'dark' : 'light';
+  els.phone.classList.toggle('dark', dark);
+  els.phone.style.setProperty('--font-scale', state.fontScale);
+  $('proto-theme').textContent = dark ? '🌓 浅色' : '🌓 深色';
+}
+
+function openSettings() {
+  if (state.screen !== 'settings') state.screenReturn = state.screen === 'detail' ? 'main' : state.screen;
+  setDrawer(false);
+  state.selectionMode = false;
+  state.selectedIds.clear();
+  showScreen('settings');
+}
+
+function renderSettings() {
+  const sections = [
+    { title: '外观', rows: [
+      { label: '主题', html: `<div class="add-choice-row">${[['light', '浅色'], ['dark', '深色'], ['system', '跟随系统']].map(([key, label]) => `<button class="chip${state.appearance === key ? ' selected' : ''}" data-appearance="${key}" type="button">${label}</button>`).join('')}</div>` },
+      { label: '基础字号', html: `<div class="add-choice-row">${[[0.9, '小'], [1, '标准'], [1.15, '大']].map(([scale, label]) => `<button class="chip${state.fontScale === scale ? ' selected' : ''}" data-font-scale="${scale}" type="button">${label}</button>`).join('')}</div>` },
+    ] },
+    { title: '提醒通知', rows: [
+      { label: '任务提醒', html: `<button class="switch${state.notifications ? ' on' : ''}" data-notifications type="button" role="switch" aria-checked="${state.notifications}"><span></span></button>` },
+      { label: '通知说明', hint: '本地原型仅模拟开关，不申请系统通知权限。' },
+    ] },
+    { title: '账号与服务器', rows: [
+      { label: '当前账号', value: `${MOCK_USER.displayName} · ${MOCK_USER.email}` },
+      { label: '服务器地址', value: state.baseUrl, html: '<button class="chip" data-edit-server type="button">修改</button>' },
+    ] },
+    { title: '同步', rows: [
+      { label: '同步状态', value: state.syncStatus === 'syncing' ? '正在同步…' : state.syncStatus === 'error' ? '同步失败，请重试' : state.lastSyncText },
+      { label: '存储位置', value: '仅当前页面内存（刷新重置）' },
+    ] },
+    { title: '关于', rows: [
+      { label: 'CloudTodo', value: '免费版核心体验原型 · 1.0.0' },
+      { label: '体验目标', hint: '对标滴答清单的快速捕获、计划与批量整理；枫哥待办品牌与 Material 3 风格。' },
+      { label: '原型说明', hint: '全部数据为本地 mock，无网络请求。' },
+    ] },
+  ];
+  $('settings-body').innerHTML = sections.map((s) => `<div class="settings-card"><div class="settings-section">${s.title}</div>${s.rows.map((r) => `<div class="settings-row"><div class="settings-label">${r.label}${r.hint ? `<div class="settings-hint">${r.hint}</div>` : ''}</div><div class="settings-value">${r.value || ''}${r.html || ''}</div></div>`).join('')}</div>`).join('') +
+    `<button id="settings-sync" class="settings-sync-btn" type="button" ${state.syncing ? 'disabled' : ''}>${state.syncing ? '正在同步…' : '重试同步'}</button>
+     <button id="settings-error" class="text-btn" type="button">模拟同步失败</button>`;
+}
+
+function initSettings() {
+  $('btn-settings-back').addEventListener('click', () => showScreen(state.screenReturn === 'login' ? 'main' : state.screenReturn));
+  $('settings-body').addEventListener('click', (e) => {
+    const appearance = e.target.closest('[data-appearance]');
+    const font = e.target.closest('[data-font-scale]');
+    if (appearance) { state.appearance = appearance.dataset.appearance; applyAppearance(); renderSettings(); return; }
+    if (font) { state.fontScale = Number(font.dataset.fontScale); applyAppearance(); renderSettings(); return; }
+    if (e.target.closest('[data-notifications]')) { state.notifications = !state.notifications; renderSettings(); toast(state.notifications ? '任务提醒已开启（模拟）' : '任务提醒已关闭（模拟）'); }
+    if (e.target.closest('[data-edit-server]')) {
+      $('settings-server-input').value = state.baseUrl;
+      openDialog('dlg-server');
+    }
+  });
+  $('settings-server-ok').addEventListener('click', () => {
+    const url = $('settings-server-input').value.trim();
+    if (!/^https?:\/\//.test(url)) { toast('请输入以 http:// 或 https:// 开头的地址'); return; }
+    state.baseUrl = url;
+    $('login-baseurl').value = url;
+    closeDialog();
+    renderSettings();
+    toast('服务器地址已保存（模拟）');
+  });
+  $('settings-body').addEventListener('click', (e) => {
+    if (e.target.closest('#settings-sync')) { state.syncStatus = 'idle'; fakeSync(); }
+    if (e.target.closest('#settings-error')) {
+      state.syncStatus = 'error';
+      state.lastSyncText = '上次同步失败';
+      renderSettings();
+      toast('已模拟同步失败，可点击重试');
+    }
+  });
+}
+
 /* ---------------- 状态栏时钟 ---------------- */
 function initClock() {
   const update = () => {
@@ -2085,9 +2602,8 @@ function initProtoBar() {
   $('proto-go-detail').addEventListener('click', () => openTask('t1'));
   $('proto-wide').addEventListener('click', () => setWide(!state.wide));
   $('proto-theme').addEventListener('click', () => {
-    state.theme = state.theme === 'light' ? 'dark' : 'light';
-    els.phone.classList.toggle('dark', state.theme === 'dark');
-    $('proto-theme').textContent = state.theme === 'dark' ? '🌓 浅色' : '🌓 深色';
+    state.appearance = state.theme === 'light' ? 'dark' : 'light';
+    applyAppearance();
   });
   $('proto-reload').addEventListener('click', () => location.reload());
 }
@@ -2246,8 +2762,8 @@ function damp(v, max) {
 /* ---------------- 初始化 ---------------- */
 function init() {
   // 元素引用（id 转驼峰作为键）
-  ['screen-login', 'screen-main', 'screen-detail', 'screen-myday', 'main-content', 'myday-body', 'myday-date',
-   'fab', 'quick-add', 'quick-add-input', 'quick-add-send', 'ptr', 'search-bar', 'view-title', 'view-sync',
+  ['screen-login', 'screen-main', 'screen-detail', 'screen-myday', 'screen-settings', 'main-content', 'myday-body', 'myday-date',
+   'fab', 'quick-add', 'quick-add-input', 'quick-add-send', 'ptr', 'search-bar', 'view-title', 'view-sync', 'batch-bar',
    'drawer', 'drawer-mask', 'drawer-smart', 'drawer-lists', 'drawer-tags', 'drawer-storage', 'detail-body', 'dlg-mask',
    'snackbar', 'phone', 'file-input', 'rail', 'add-tags', 'tag-manage-list', 'tag-pick-list']
     .forEach((id) => { els[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = $(id); });
@@ -2256,6 +2772,8 @@ function init() {
   loadData();
   initLogin();
   initMainEvents();
+  initBatchEvents();
+  initSettings();
   initDrawerEvents();
   initRailEvents();
   initDetailRowEvents();
@@ -2272,6 +2790,9 @@ function init() {
     showScreen('main');
   });
   initAddDialog();
+  initReschedule();
+  applyAppearance();
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (state.appearance === 'system') applyAppearance(); });
   initListDialog();
   initFolderDialog();
   initDialogs();

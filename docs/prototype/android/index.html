@@ -3,11 +3,11 @@
   CloudTodo Android 端 UI 原型（纯静态 · 零依赖 · 双击即可打开）
   · 模拟 Kotlin + Compose Material 3 界面，配色对齐 ui/theme/Theme.kt
   · 页面结构对应 android/.../ui/screens/（登录页 / 主界面 / 任务详情）
-  · 提案功能（真实 App 尚未实现，待确认后编码）：
-      1. 日历视图（月/周，抽屉新增入口）——对齐 Web 端
-      2. 任务起止时间字段（任务时间 / 结束时间）——对齐 Web/后端 dueTime/dueEndTime
-      3. 折叠屏展开右栏「我的一天」面板（2026-11-25，未选中任务时展示，选中后切详情）
-      4. 移动端组件：底部快速输入栏 + FAB / 任务行滑动手势 / 下拉刷新（2026-11-25）
+  · 免费版核心体验对标滴答清单（仅原型，真实 App 尚未实现）：
+      1. 宽屏标准列表-详情；未选中时右栏展示今日进度、建议与添加入口
+      2. 完整添加底部面板 + 快速添加解析预览（可取消识别）
+      3. 已计划/完成日期分组、统一空态、日历月/周/日/议程与长按改期
+      4. 搜索筛选、批量选择、外观/通知/账号/同步/关于设置
   · 交互全部为纯前端模拟，无任何网络请求；刷新页面即重置
   详见 docs/prototype/README.md
 ============================================================ -->
@@ -113,7 +113,30 @@
           <button id="btn-search-go" class="text-btn" type="button" disabled>搜索</button>
         </div>
 
+          <div id="search-filters" class="search-filters hidden">
+          <div class="filter-chip-row" id="filter-lists"></div>
+          <div class="filter-chip-row" id="filter-tags"></div>
+          <div class="filter-chip-row" id="filter-extra">
+            <button class="chip" data-filter-priority="high" type="button">★ 高优先级</button>
+            <button class="chip" data-filter-date="overdue" type="button">已逾期</button>
+            <button class="chip" data-filter-date="today" type="button">今天</button>
+            <button class="chip" data-filter-date="week" type="button">未来 7 天</button>
+            <button class="chip" data-filter-clear type="button">清除筛选</button>
+          </div>
+        </div>
+
         <div id="main-content" class="main-content"></div>
+
+        <div id="batch-bar" class="batch-bar hidden">
+          <button id="batch-all" class="text-btn" type="button">全选</button>
+          <span id="batch-count" class="batch-count">已选 0 项</span>
+          <button class="batch-action" data-batch="complete" type="button">完成</button>
+          <button class="batch-action" data-batch="move" type="button">移动</button>
+          <button class="batch-action" data-batch="delete" type="button">删除</button>
+          <button class="batch-action" data-batch="tag" type="button">标签</button>
+          <button class="batch-action" data-batch="priority" type="button">优先级</button>
+          <button id="batch-close" class="icon-btn" type="button" title="退出批量"><i data-icon="clear"></i></button>
+        </div>
 
         <!-- 底部快速输入栏（提案：回车即建，支持智能语法；完整字段走 FAB 弹窗） -->
         <div id="quick-add" class="quick-add">
@@ -138,7 +161,16 @@
         <div id="detail-body" class="detail-body"></div>
       </section>
 
-      <!-- ============ 宽屏右栏：「我的一天」面板（提案，未选中任务时展示） ============ -->
+      <!-- ==================== 设置页（本地模拟） ==================== -->
+      <section id="screen-settings" class="screen hidden">
+        <header class="topbar">
+          <button id="btn-settings-back" class="icon-btn" title="返回"><i data-icon="back"></i></button>
+          <div class="topbar-titles"><div class="topbar-title-text">设置</div></div>
+        </header>
+        <div id="settings-body" class="settings-body"></div>
+      </section>
+
+      <!-- ============ 宽屏右栏：今日进度概览（未选中任务时展示） ============ -->
       <section id="screen-myday" class="screen hidden">
         <header class="topbar">
           <div class="topbar-titles">
@@ -176,6 +208,7 @@
           <div id="drawer-tags"></div>
         </div>
         <div class="drawer-footer">
+          <button id="btn-settings" class="drawer-item" type="button">⚙ 设置</button>
           <div id="drawer-storage" class="drawer-storage">存储: 本地磁盘</div>
           <button id="btn-logout" class="drawer-item" type="button">🚪 退出登录</button>
         </div>
@@ -184,26 +217,57 @@
       <!-- ==================== 通用弹层（对话框挂载层） ==================== -->
       <div id="dlg-mask" class="dlg-mask hidden"></div>
 
-      <!-- 添加任务（AddTaskDialog，支持智能语法） -->
-      <div id="dlg-add" class="dlg hidden" role="dialog" aria-modal="true">
+      <!-- 完整添加任务底部面板（所有交互仅本地 mock） -->
+      <div id="dlg-add" class="dlg add-sheet hidden" role="dialog" aria-modal="true" aria-label="添加任务">
+        <div class="sheet-handle"></div>
         <div class="dlg-title">添加任务</div>
-        <div class="dlg-body">
-          <div class="otf">
+        <div class="dlg-body dlg-scroll">
+          <div class="otf add-title-field">
             <span class="otf-label">任务标题</span>
-            <input id="add-input" type="text" placeholder="如：明天下午3点开会 #工作 !">
+            <input id="add-input" type="text" maxlength="512" placeholder="如：明天下午3点开会 #工作 !">
           </div>
-          <div id="add-syntax-hint" class="syntax-hint hidden">✨ 检测到智能语法，将自动识别日期/提醒/重复/标签/清单/星标</div>
+          <div id="add-syntax-hint" class="syntax-hint hidden">✨ 已识别智能语法，点击标签可取消该项识别</div>
+          <div id="add-preview" class="add-preview hidden"></div>
           <div id="add-prefill" class="add-prefill hidden"></div>
-          <div class="dlg-field-label">所属清单</div>
-          <div id="add-lists" class="dlg-radio-list"></div>
-          <div class="dlg-field-label">标签</div>
+          <div class="otf"><span class="otf-label">备注</span><textarea id="add-notes" rows="2" placeholder="添加备注…"></textarea></div>
+          <div class="dlg-field-label">清单</div>
+          <div id="add-lists" class="add-choice-row"></div>
+          <div class="dlg-field-label">标签名称</div>
           <div id="add-tags" class="tag-chip-row"></div>
           <button id="add-tag-pick" class="text-btn tag-pick-btn" type="button">＋ 添加标签</button>
+          <div class="dlg-field-label">日期</div>
+          <div id="add-date-chips" class="add-choice-row"></div>
+          <div class="add-time-grid">
+            <button id="add-start-time" class="add-field-btn" type="button"><span>开始时间</span><strong>设置时间</strong></button>
+            <button id="add-end-time" class="add-field-btn" type="button"><span>结束时间</span><strong>设置时间</strong></button>
+          </div>
+          <div class="dlg-field-label">提醒</div>
+          <div id="add-reminder-chips" class="add-choice-row"></div>
+          <div class="add-time-grid">
+            <button id="add-repeat" class="add-field-btn" type="button"><span>重复</span><strong>不重复</strong></button>
+            <button id="add-priority" class="add-field-btn" type="button"><span>优先级</span><strong>普通</strong></button>
+          </div>
+          <div class="dlg-field-label">步骤</div>
+          <div id="add-steps" class="add-steps"></div>
+          <div class="step-add-row">
+            <div class="otf"><input id="add-step-input" type="text" placeholder="添加一个步骤"></div>
+            <button id="add-step-ok" class="icon-btn step-add-btn" type="button" title="添加步骤"><i data-icon="add"></i></button>
+          </div>
         </div>
         <div class="dlg-actions">
           <button class="text-btn" data-dlg-close type="button">取消</button>
           <button id="add-ok" class="text-btn primary" type="button" disabled>添加</button>
         </div>
+      </div>
+
+      <!-- 服务器地址设置（本地模拟） -->
+      <div id="dlg-server" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title">服务器地址</div>
+        <div class="dlg-body">
+          <div class="otf"><span class="otf-label">服务器地址</span><input id="settings-server-input" type="url" placeholder="https://todo.codesue.dev"></div>
+          <div class="settings-hint">仅修改本地原型配置，不会发起网络请求。</div>
+        </div>
+        <div class="dlg-actions"><button class="text-btn" data-dlg-close type="button">取消</button><button id="settings-server-ok" class="text-btn primary" type="button">保存</button></div>
       </div>
 
       <!-- 清单编辑 / 新建（ListEditDialog） -->
@@ -254,6 +318,18 @@
           <button class="text-btn" data-dlg-close type="button">取消</button>
           <button id="confirm-ok" class="text-btn" type="button">确定</button>
         </div>
+      </div>
+
+      <!-- 长按任务改期 -->
+      <div id="dlg-reschedule" class="dlg add-sheet hidden" role="dialog" aria-modal="true">
+        <div class="sheet-handle"></div>
+        <div class="dlg-title">改期</div>
+        <div class="dlg-body">
+          <div id="reschedule-task" class="reschedule-task"></div>
+          <div id="reschedule-chips" class="add-choice-row"></div>
+          <button id="reschedule-pick" class="add-field-btn wide" type="button"><span>计划日期</span><strong>选择日期</strong></button>
+        </div>
+        <div class="dlg-actions"><button class="text-btn" data-dlg-close type="button">取消</button><button id="reschedule-ok" class="text-btn primary" type="button">保存</button></div>
       </div>
 
       <!-- 日期选择（Material DatePicker 简化版） -->

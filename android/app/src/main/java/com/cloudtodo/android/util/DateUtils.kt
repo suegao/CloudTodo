@@ -31,14 +31,19 @@ object DateUtils {
         if (reminderAt.isNullOrBlank()) return null
         return try {
             val text = reminderAt.trim()
-                .removeSuffix("Z")
-                .replace(Regex("[+-]\\d{2}:?\\d{2}$"), "")
-            val dateTime = if (text.length <= 10) {
-                LocalDate.parse(text).atStartOfDay()
-            } else {
-                if (text.length == 16) LocalDateTime.parse("$text:00") else LocalDateTime.parse(text)
-            }
-            dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val parsed = runCatching {
+                if (text.endsWith("Z") || Regex("[+-]\\d{2}:?\\d{2}$").containsMatchIn(text)) {
+                    Instant.parse(text).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                } else {
+                    val localText = text
+                    if (localText.length <= 10) {
+                        LocalDate.parse(localText).atStartOfDay()
+                    } else {
+                        if (localText.length == 16) LocalDateTime.parse("$localText:00") else LocalDateTime.parse(localText)
+                    }
+                }
+            }.getOrNull() ?: return null
+            parsed.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         } catch (e: Exception) {
             null
         }
@@ -91,6 +96,10 @@ object DateUtils {
     /** 当前时刻 "HH:mm" */
     fun formatClock(now: java.time.LocalTime = java.time.LocalTime.now()): String =
         String.format("%02d:%02d", now.hour, now.minute)
+
+    /** 本地时间的未来提醒 ISO 字符串（不带 Z，与详情选择器一致）。 */
+    fun reminderAfterMinutes(minutes: Long): String =
+        LocalDateTime.now().plusMinutes(minutes).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"))
 
     /** 文件大小展示 */
     fun formatFileSize(bytes: Long): String = when {

@@ -1,8 +1,10 @@
 package com.cloudtodo.android.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.cloudtodo.android.data.prefs.AppearanceMode
+import com.cloudtodo.android.ui.theme.scaledTypography
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -68,9 +70,16 @@ private val DarkColors = darkColorScheme(
 
 @Composable
 fun CloudTodoTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    appearance: AppearanceMode = AppearanceMode.SYSTEM,
+    fontScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (appearance) {
+        AppearanceMode.LIGHT -> false
+        AppearanceMode.DARK -> true
+        AppearanceMode.SYSTEM -> systemDark
+    }
     val colorScheme = if (darkTheme) DarkColors else LightColors
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -82,7 +91,7 @@ fun CloudTodoTheme(
     }
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = CloudTodoTypography,
+        typography = scaledTypography(fontScale),
         shapes = CloudTodoShapes,
         content = content,
     )

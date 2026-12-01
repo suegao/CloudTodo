@@ -56,8 +56,12 @@ object ServiceLocator {
 
     fun init(app: Application) {
         application = app
-        // 持续跟踪令牌变化（Interceptor 同步读取）
+        // 跟踪令牌变化（Interceptor 同步读取）
         settings.token.onEach { tokenState.value = it }.launchIn(appScope)
+        // 外观/提醒设置变化后立即生效；关闭提醒时清理旧闹钟由仓库设置入口处理。
+        settings.notificationsEnabled.onEach {
+            com.cloudtodo.android.reminder.ReminderScheduler.notificationsEnabled = it
+        }.launchIn(appScope)
         // 跟踪服务器地址变化并重建 Retrofit
         settings.baseUrl
             .onEach { url ->

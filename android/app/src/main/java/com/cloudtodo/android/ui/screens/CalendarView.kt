@@ -1,8 +1,10 @@
 package com.cloudtodo.android.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,8 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
+import com.cloudtodo.android.domain.model.isHighPriority
 import com.cloudtodo.android.util.DateUtils
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** 周视图小时槽节距（对齐原型 WEEK_ROW_H = 26dp） */
 private val WEEK_SLOT_DP = 26.dp
@@ -55,33 +66,55 @@ private const val WEEK_SLOTS = 24
  * @param tasks 全部有截止日期的任务（含已完成，由 Repository 的 CALENDAR 过滤给出）
  * @param lists 清单列表（事件块左侧色条取清单主题色）
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarContent(
     tasks: List<TaskEntity>,
     lists: List<ListEntity>,
     onOpenTask: (String) -> Unit,
     onCreateAt: (date: String, time: String?, endTime: String?) -> Unit,
+    onReschedule: (taskId: String, date: String?) -> Unit,
 ) {
-    var viewMode by remember { mutableStateOf("month") } // month | week
+    var viewMode by remember { mutableStateOf("month") } // month | week | day | agenda
     var anchor by remember { mutableStateOf(LocalDate.now()) }
+    var rescheduleTask by remember { mutableStateOf<TaskEntity?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         CalendarToolbar(
-            title = if (viewMode == "month") {
-                "${anchor.year}年${anchor.monthValue}月"
-            } else {
-                weekRangeTitle(anchor)
-            },
+            title = calendarTitle(anchor, viewMode),
             viewMode = viewMode,
             onViewMode = { viewMode = it },
             onPrev = { anchor = shift(anchor, viewMode, -1) },
             onNext = { anchor = shift(anchor, viewMode, 1) },
             onToday = { anchor = LocalDate.now() },
         )
-        if (viewMode == "month") {
-            MonthGrid(tasks, lists, anchor, onOpenTask, onCreateAt)
-        } else {
-            WeekGrid(tasks, lists, anchor, onOpenTask, onCreateAt)
+        when (viewMode) {
+            "week" -> WeekGrid(tasks, lists, anchor, onOpenTask, onCreateAt)
+            "day" -> DayView(tasks, lists, anchor, onOpenTask, onCreateAt) { rescheduleTask = it }
+            "agenda" -> AgendaView(tasks, anchor, onOpenTask, onCreateAt) { rescheduleTask = it }
+            else -> MonthGrid(tasks, lists, anchor, onOpenTask, onCreateAt)
+        }
+    }
+
+    rescheduleTask?.let { task ->
+        val initial = task.dueDate?.let { runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() }
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { rescheduleTask = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onReschedule(task.id, Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                    rescheduleTask = null
+                }) { Text("改期") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { onReschedule(task.id, null); rescheduleTask = null }) { Text("取消计划日期") }
+                    TextButton(onClick = { rescheduleTask = null }) { Text("取消") }
+                }
+            },
+        ) {
+            DatePicker(state = state, title = { Text("改期到", Modifier.padding(start = 24.dp, top = 16.dp)) })
         }
     }
 }
@@ -107,13 +140,13 @@ private fun CalendarToolbar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // 月/周 分段切换
+        // 月/周/日/议程分段切换
         Surface(
             shape = RoundedCornerShape(16.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Row {
-                listOf("month" to "月", "week" to "周").forEach { (key, label) ->
+                listOf("month" to "月", "week" to "周", "day" to "日", "agenda" to "议程").forEach { (key, label) ->
                     Text(
                         label,
                         fontSize = 12.sp,
@@ -263,6 +296,96 @@ private fun MonthCell(
     }
 }
 
+/* ---------------- 日视图 ---------------- */
+
+@Composable
+private fun DayView(
+    tasks: List<TaskEntity>,
+    lists: List<ListEntity>,
+    anchor: LocalDate,
+    onOpenTask: (String) -> Unit,
+    onCreateAt: (String, String?, String?) -> Unit,
+    onLongPress: (TaskEntity) -> Unit,
+) {
+    val date = anchor.toString()
+    val dayTasks = tasks.filter { it.dueDate == date }
+    val allDay = dayTasks.filter { it.dueTime.isNullOrBlank() }
+    val timed = dayTasks.filter { !it.dueTime.isNullOrBlank() }
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    LaunchedEffect(Unit) {
+        val target = (java.time.LocalTime.now().hour - 2).coerceAtLeast(0)
+        scrollState.scrollTo(with(density) { (WEEK_SLOT_DP * target).toPx().toInt() })
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().border(0.5.dp, MaterialTheme.colorScheme.outline)) {
+            Text("全天", Modifier.width(40.dp).padding(vertical = 6.dp), style = MaterialTheme.typography.labelSmall)
+            Column(Modifier.weight(1f).clickable { onCreateAt(date, null, null) }) {
+                allDay.forEach { task ->
+                    CalChip(task, listColorOf(lists, task.listId), compact = false, onClick = { onOpenTask(task.id) }, onLongClick = { onLongPress(task) })
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scrollState)) {
+            Box(Modifier.height(WEEK_SLOT_DP * WEEK_SLOTS)) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(40.dp)) {
+                        repeat(WEEK_SLOTS) { h -> Text("%02d:00".format(h), fontSize = 9.sp, modifier = Modifier.height(WEEK_SLOT_DP).padding(start = 2.dp, top = 2.dp)) }
+                    }
+                    WeekDayColumn(date, timed, lists, date == DateUtils.today(), onOpenTask, onCreateAt, Modifier.weight(1f)) { onLongPress(it) }
+                }
+            }
+        }
+    }
+}
+
+/* ---------------- 议程视图 ---------------- */
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AgendaView(
+    tasks: List<TaskEntity>,
+    anchor: LocalDate,
+    onOpenTask: (String) -> Unit,
+    onCreateAt: (String, String?, String?) -> Unit,
+    onLongPress: (TaskEntity) -> Unit,
+) {
+    val grouped = tasks.filter { !it.dueDate.isNullOrBlank() && it.dueDate!! >= anchor.toString() }
+        .groupBy { it.dueDate!! }.toSortedMap()
+    if (grouped.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("暂无后续安排", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { onCreateAt(anchor.toString(), null, null) }) { Text("＋ 添加任务") }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        grouped.forEach { (date, dayTasks) ->
+            item(key = "date-$date") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (date == DateUtils.today()) "今天" else DateUtils.formatDue(date), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onCreateAt(date, null, null) }) { Text("＋") }
+                }
+            }
+            items(dayTasks.sortedBy { it.dueTime ?: "99:99" }, key = { it.id }) { task ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                        .combinedClickable(onClick = { onOpenTask(task.id) }, onLongClick = { onLongPress(task) }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.width(64.dp)) {
+                        Text(task.dueTime ?: "全天", style = MaterialTheme.typography.bodyMedium)
+                        task.dueEndTime?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    Text(task.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (task.completed) TextDecoration.LineThrough else null)
+                    if (task.isHighPriority) Text("★", color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+        }
+        item { Text("长按任务可改期或取消计划日期", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+    }
+}
+
 /* ---------------- 周视图 ---------------- */
 
 @Composable
@@ -409,6 +532,7 @@ private fun WeekDayColumn(
     onOpenTask: (String) -> Unit,
     onCreateAt: (String, String?, String?) -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: ((TaskEntity) -> Unit)? = null,
 ) {
     // 泳道分配：同一时段重叠的任务并排显示
     val laneEnds = mutableListOf<Int>()
@@ -470,6 +594,7 @@ private fun WeekDayColumn(
                         compact = false,
                         onClick = { onOpenTask(task.id) },
                         showTime = true,
+                        onLongClick = onLongClick?.let { callback -> { callback(task) } },
                     )
                 }
                 repeat(lanes - lane - 1) { Spacer(Modifier.weight(1f)) }
@@ -485,6 +610,7 @@ private fun toMin(hm: String): Int {
 
 /* ---------------- 事件块 chip ---------------- */
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CalChip(
     task: TaskEntity,
@@ -492,6 +618,7 @@ private fun CalChip(
     compact: Boolean,
     onClick: () -> Unit,
     showTime: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val overdue = DateUtils.isOverdue(task.dueDate)
     val time = task.dueTime?.let { it + (task.dueEndTime?.let { e -> "–$e" } ?: "") }.orEmpty()
@@ -507,7 +634,7 @@ private fun CalChip(
                 },
                 RoundedCornerShape(4.dp),
             )
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
@@ -531,7 +658,7 @@ private fun CalChip(
                     if (showTime || !compact) {
                         if (time.isNotEmpty()) append("$time ")
                     }
-                    if (task.important) append("⭐")
+                    if (task.isHighPriority) append("⭐")
                     append(task.title)
                 },
                 fontSize = if (compact) 9.sp else 10.sp,
@@ -561,9 +688,17 @@ private fun listColorOf(lists: List<ListEntity>, listId: String?): Color {
 private fun shift(anchor: LocalDate, viewMode: String, sign: Int): LocalDate =
     if (viewMode == "month") {
         anchor.withDayOfMonth(1).plusMonths(sign.toLong())
-    } else {
+    } else if (viewMode == "week") {
         anchor.plusDays((sign * 7).toLong())
+    } else {
+        anchor.plusDays(sign.toLong())
     }
+
+private fun calendarTitle(anchor: LocalDate, viewMode: String): String = when (viewMode) {
+    "month" -> "${anchor.year}年${anchor.monthValue}月"
+    "week" -> weekRangeTitle(anchor)
+    else -> "${anchor.monthValue}月${anchor.dayOfMonth}日 ${listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[anchor.dayOfWeek.value - 1]}"
+}
 
 /** 周区间标题：同月 "M月d日 – d日"，跨月 "M月d日 – M月d日"，跨年补年份 */
 private fun weekRangeTitle(anchor: LocalDate): String {

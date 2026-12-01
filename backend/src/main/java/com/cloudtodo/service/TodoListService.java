@@ -2,10 +2,12 @@ package com.cloudtodo.service;
 
 import com.cloudtodo.dto.ListDto;
 import com.cloudtodo.entity.TodoList;
+import com.cloudtodo.entity.TodoTask;
 import com.cloudtodo.entity.User;
 import com.cloudtodo.exception.NotFoundException;
 import com.cloudtodo.repository.FolderRepository;
 import com.cloudtodo.repository.TodoListRepository;
+import com.cloudtodo.repository.TodoTaskRepository;
 import com.cloudtodo.util.CurrentUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +26,7 @@ public class TodoListService {
 
     private final TodoListRepository listRepository;
     private final FolderRepository folderRepository;
+    private final TodoTaskRepository taskRepository;
     private final CurrentUserService currentUserService;
 
     /** 当前用户的清单列表（最近更新在前） */
@@ -45,11 +48,12 @@ public class TodoListService {
         User user = currentUserService.get();
         log.info("创建清单 userId={} name={} folderId={}", user.getId(), req.name(), req.folderId());
         validateFolder(req.folderId(), user.getId());
+        String color = ListDto.validateColor(req.color());
         TodoList list = TodoList.builder()
                 .user(user)
                 .name(req.name().trim())
                 .folderId(req.folderId())
-                .color(req.color())
+                .color(color)
                 .icon(req.icon())
                 .deleted(false)
                 .build();
@@ -67,21 +71,31 @@ public class TodoListService {
         TodoList list = getOwned(id);
         list.setName(req.name().trim());
         list.setFolderId(req.folderId());
-        list.setColor(req.color());
+        list.setColor(ListDto.validateColor(req.color()));
         list.setIcon(req.icon());
         ListDto dto = toDto(listRepository.save(list));
         log.info("更新清单完成 listId={} name={}", dto.id(), dto.name());
         return dto;
     }
 
-    /** 删除清单（软删除，经同步传播；组内任务保留但清单入口消失） */
+    /** 删除清单（软删除，经同步传播；任务保留但 list 置空） */
     @Transactional
     public void delete(String id) {
         log.info("删除清单(软删除) listId={}", id);
-        TodoList list = getOwned(id);
+        delete(getOwned(id));
+    }
+
+    /** REST 与 sync 共用的清单删除语义。 */
+    @Transactional
+    public void delete(TodoList list) {
         list.setDeleted(true);
         listRepository.save(list);
-        log.info("删除清单完成 listId={} name={}", list.getId(), list.getName());
+        List<TodoTask> tasks = taskRepository.findByUserIdAndListId(list.getUser().getId(), list.getId());
+        for (TodoTask task : tasks) {
+            task.setList(null);
+        }
+        taskRepository.saveAll(tasks);
+        log.info("删除清单完成 listId={} name={} 解除任务引用 {} 条", list.getId(), list.getName(), tasks.size());
     }
 
     /** 按用户查找清单，不存在抛 404 */

@@ -30,6 +30,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
+import com.cloudtodo.android.ServiceLocator
 import com.cloudtodo.android.ui.LoginUiState
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.adaptive.AdaptiveHome
@@ -38,6 +39,7 @@ import com.cloudtodo.android.ui.adaptive.PaneMode
 import com.cloudtodo.android.ui.adaptive.rememberFoldState
 import com.cloudtodo.android.ui.screens.LoginScreen
 import com.cloudtodo.android.ui.screens.MainScreen
+import com.cloudtodo.android.ui.screens.SettingsScreen
 import com.cloudtodo.android.ui.screens.TaskDetailScreen
 import com.cloudtodo.android.ui.theme.CloudTodoTheme
 
@@ -49,7 +51,9 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         val initialTaskId = intent.getStringExtra(com.cloudtodo.android.reminder.ReminderReceiver.Companion.EXTRA_TASK_ID)
         setContent {
-            CloudTodoTheme {
+            val appearance by ServiceLocator.settings.appearance.collectAsState(initial = com.cloudtodo.android.data.prefs.AppearanceMode.SYSTEM)
+            val fontScale by ServiceLocator.settings.fontScale.collectAsState(initial = 1f)
+            CloudTodoTheme(appearance = appearance, fontScale = fontScale) {
                 CloudTodoApp(initialTaskId = initialTaskId)
             }
         }
@@ -128,6 +132,15 @@ fun CloudTodoApp(initialTaskId: String? = null) {
                                 navController.navigate("detail/$id")
                             },
                             onLogout = { viewModel.logout() },
+                            onOpenSettings = { navController.navigate("settings") },
+                        )
+                    }
+                    composable("settings") {
+                        SettingsScreen(
+                            state = mainState,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onLogout = { viewModel.logout() },
                         )
                     }
                     composable(
@@ -155,6 +168,7 @@ fun CloudTodoApp(initialTaskId: String? = null) {
                     layout = layout,
                     fold = fold,
                     onLogout = { viewModel.logout() },
+                    onOpenSettings = { },
                 )
             }
         }

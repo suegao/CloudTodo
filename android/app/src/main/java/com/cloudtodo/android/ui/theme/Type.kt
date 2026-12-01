@@ -11,8 +11,7 @@ import androidx.compose.ui.unit.sp
  * 与 Material3 默认 Typography 的差异：标题/正文字号略收紧一档，
  * 中文界面下减少视觉噪音；行高统一 1.4–1.5 保证多行可读性。
  */
-val CloudTodoTypography = Typography(
-    // 大数字 / 空状态主视觉
+val CloudTodoTypography = Typography(    // 大数字 / 空状态主视觉
     displaySmall = TextStyle(
         fontSize = 30.sp,
         lineHeight = 38.sp,
@@ -65,3 +64,26 @@ val CloudTodoTypography = Typography(
         fontWeight = FontWeight.Normal,
     ),
 )
+
+/** 基础字号缩放，设置页即时生效。 */
+fun scaledTypography(scale: Float): Typography {
+    val s = scale.coerceIn(0.85f, 1.3f)
+    fun TextStyle.scaled() = copy(fontSize = fontSize * s, lineHeight = lineHeight * s)
+    return CloudTodoTypography.copy(
+        displayLarge = CloudTodoTypography.displayLarge.scaled(),
+        displayMedium = CloudTodoTypography.displayMedium.scaled(),
+        displaySmall = CloudTodoTypography.displaySmall.scaled(),
+        headlineLarge = CloudTodoTypography.headlineLarge.scaled(),
+        headlineMedium = CloudTodoTypography.headlineMedium.scaled(),
+        headlineSmall = CloudTodoTypography.headlineSmall.scaled(),
+        titleLarge = CloudTodoTypography.titleLarge.scaled(),
+        titleMedium = CloudTodoTypography.titleMedium.scaled(),
+        titleSmall = CloudTodoTypography.titleSmall.scaled(),
+        bodyLarge = CloudTodoTypography.bodyLarge.scaled(),
+        bodyMedium = CloudTodoTypography.bodyMedium.scaled(),
+        bodySmall = CloudTodoTypography.bodySmall.scaled(),
+        labelLarge = CloudTodoTypography.labelLarge.scaled(),
+        labelMedium = CloudTodoTypography.labelMedium.scaled(),
+        labelSmall = CloudTodoTypography.labelSmall.scaled(),
+    )
+}
