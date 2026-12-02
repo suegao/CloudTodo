@@ -1,0 +1,7 @@
+# 仅供本地测试的认证加密配置，禁止用于生产环境。
+# 从仓库根目录启动时生效；生产环境使用独立配置。
+app:
+  auth-crypto:
+    public-key: file:./config/auth/public.pem
+    private-key: file:./config/auth/private.pem
+    fingerprint: SHA-256:e0aa78d5e6a1a4b7389fe3ac2def68422d7269a574c51b121a594e1a33857b8c
