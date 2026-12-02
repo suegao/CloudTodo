@@ -39,9 +39,10 @@ app:
   auth-crypto:
     enabled: ${APP_AUTH_CRYPTO_ENABLED:false}
     # PEM 支持字面量或 file:/path；指纹格式 SHA-256:hex，须与公钥 DER 的 SHA-256 一致
-    public-key: ${APP_AUTH_CRYPTO_PUBLIC_KEY:}
-    private-key: ${APP_AUTH_CRYPTO_PRIVATE_KEY:}
-    fingerprint: ${APP_AUTH_CRYPTO_FINGERPRINT:}
+    # 本地测试密钥（生产环境通过环境变量覆盖）；相对路径以进程工作目录为基准
+    public-key: ${APP_AUTH_CRYPTO_PUBLIC_KEY:file:./config/auth/public.pem}
+    private-key: ${APP_AUTH_CRYPTO_PRIVATE_KEY:file:./config/auth/private.pem}
+    fingerprint: ${APP_AUTH_CRYPTO_FINGERPRINT:SHA-256:e0aa78d5e6a1a4b7389fe3ac2def68422d7269a574c51b121a594e1a33857b8c}
     replay-cache-type: ${APP_AUTH_CRYPTO_REPLAY_CACHE:memory}
     replay-ttl-seconds: 120
     timestamp-skew-seconds: 60
