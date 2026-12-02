@@ -2,6 +2,7 @@ package com.cloudtodo.android
 
 import android.app.Application
 import com.cloudtodo.android.data.local.db.AppDatabase
+import com.cloudtodo.android.data.prefs.FocusTimerStore
 import com.cloudtodo.android.data.prefs.SettingsStore
 import com.cloudtodo.android.data.remote.ApiService
 import com.cloudtodo.android.data.remote.AuthInterceptor
@@ -35,7 +36,7 @@ object ServiceLocator {
     lateinit var application: Application
         private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 供 AuthInterceptor 同步读取的令牌（登录/登出时立即更新） */
     val tokenState = MutableStateFlow<String?>(null)
@@ -48,6 +49,7 @@ object ServiceLocator {
     private var apiInstance: ApiService? = null
 
     val settings: SettingsStore by lazy { SettingsStore(application) }
+    val focusTimerStore: FocusTimerStore by lazy { FocusTimerStore(application) }
     val database: AppDatabase by lazy { AppDatabase.get(application) }
 
     val api: ApiService

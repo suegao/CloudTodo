@@ -93,6 +93,7 @@ fun TaskDetailScreen(
     tags: List<TagEntity>,
     viewModel: MainViewModel,
     onBack: () -> Unit,
+    onStartFocus: (String) -> Unit = {},
 ) {
     if (task == null) {
         LaunchedEffect(Unit) { onBack() }
@@ -107,6 +108,7 @@ fun TaskDetailScreen(
         viewModel = viewModel,
         showBackButton = true,
         onBack = onBack,
+        onStartFocus = onStartFocus,
     )
 }
 
@@ -135,6 +137,8 @@ fun TaskDetailPane(
     onBack: () -> Unit = {},
     /** 宽屏取消选中（收起详情回「我的一天」面板）；null = 不展示收起按钮 */
     onCollapse: (() -> Unit)? = null,
+    /** 从任务详情开始专注；null = 不展示入口 */
+    onStartFocus: ((String) -> Unit)? = null,
 ) {
     if (task == null) {
         EmptyDetailPane(modifier)
@@ -204,6 +208,9 @@ fun TaskDetailPane(
                     }
                 },
                 actions = {
+                    if (onStartFocus != null) {
+                        TextButton(onClick = { onStartFocus(task.id) }) { Text("▶ 专注") }
+                    }
                     TextButton(onClick = { viewModel.setImportant(task.id, !task.isHighPriority) }) {
                         Text(if (task.isHighPriority) "★ 已标星" else "☆ 标星")
                     }

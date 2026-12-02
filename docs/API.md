@@ -103,6 +103,35 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | PUT | `/api/tags/{id}` | 重命名 `{name}`（全量覆盖，撞名返回 409） |
 | DELETE | `/api/tags/{id}` | 删除（软删除；任务上的引用保留但不再显示） |
 
+## 习惯
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/habits?includeArchived=false` | 当前用户的习惯；默认隐藏已归档 |
+| POST | `/api/habits` | 新建 `{id?, name, icon?, color?}`，`id` 可由客户端生成 |
+| GET | `/api/habits/{id}` | 习惯详情 |
+| PUT | `/api/habits/{id}` | 全量更新 `{name, icon?, color?, archived}`；`archived=true` 归档，`false` 恢复 |
+| GET | `/api/habits/{id}/checkins` | 该习惯全部未删除打卡记录 |
+| PUT | `/api/habits/{id}/checkins/{date}` | 幂等设置某天打卡 `{id?, completed}`；`date=YYYY-MM-DD` |
+
+习惯字段：`{id, name, icon, color, archived, deleted, createdAt, updatedAt}`。颜色仅允许 `null`/空字符串/`#RGB`/`#RRGGBB`。
+
+打卡字段：`{id, habitId, checkinDate, completed, checkedAt, deleted, createdAt, updatedAt}`。同一习惯同一天只有一条记录；取消打卡将 `completed=false`、`checkedAt=null`，不物理删除。服务端在未传 `id` 时按 `habit:<habitId>:<yyyy-MM-dd>` 生成确定性 UUID，客户端可使用相同算法避免离线重复。已归档习惯不能新增打卡。
+
+## 专注记录
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/focus/sessions?from=&to=&taskId=` | 查询日期区间内的专注记录；`from/to` 必填，`taskId` 可选 |
+| POST | `/api/focus/sessions` | 保存一条已结束的专注记录 |
+
+专注字段：`{id, taskId?, taskTitle, focusDate, startedAt, endedAt, plannedDurationSeconds, actualDurationSeconds, status, deleted, createdAt, updatedAt}`。
+
+- `status`：`COMPLETED`（自然完成）/ `STOPPED`（提前结束）。
+- `plannedDurationSeconds`：60–7200；`actualDurationSeconds`：0–86400；`endedAt >= startedAt`。
+- `taskId` 可为空；服务端保存任务标题快照，任务后续删除或彻底清除不影响历史记录。
+- 活动计时器由客户端本地维护，不参与同步；只有已结束记录进入 REST/sync。
+
 ## 任务
 
 | 方法 | 路径 | 说明 |
@@ -259,7 +288,7 @@ GET /api/sync/changes?since=2026-11-19T10:00:00Z
 ```
 
 - `since` 为空/`epoch` 时全量拉取。
-- 返回 `{serverTime, lists[], folders[], tags[], tasks[], steps[], attachments[]}`，含软删除实体。
+- 返回 `{serverTime, lists[], folders[], tags[], tasks[], steps[], attachments[], habits[], habitCheckins[], focusSessions[]}`，含软删除实体。
 - 客户端保存 `serverTime` 作为下次拉取的水位线。
 
 ### 推送本地变更
@@ -274,27 +303,34 @@ POST /api/sync/push
                "important", "priority", "myDayDate", "completed", "repeatType", "repeatInterval",
                "repeatWeekdays", "repeatDayOfMonth", "repeatUntil", "repeatCount", "repeatOccurrence",
                "sortOrder", "tagIds", "deleted", "purged", "updatedAt" }],
-  "steps":  [{ "id", "taskId", "title", "completed", "sortOrder", "deleted", "updatedAt" }]
+  "steps":  [{ "id", "taskId", "title", "completed", "sortOrder", "deleted", "updatedAt" }],
+  "habits": [{ "id", "name", "icon", "color", "archived", "deleted", "updatedAt" }],
+  "habitCheckins": [{ "id", "habitId", "checkinDate", "completed", "checkedAt", "deleted", "updatedAt" }],
+  "focusSessions": [{ "id", "taskId", "focusDate", "startedAt", "endedAt",
+                     "plannedDurationSeconds", "actualDurationSeconds", "status", "deleted", "updatedAt" }]
 }
 ```
 
-- 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists、**tags 先于 tasks** 处理：任务引用的标签必须已存在，否则该任务进 `conflicts`）。
-- **LWW**：所有 upsert（folder/list/tag/task/step）必须携带 `updatedAt`；缺失时该条进入 `conflicts`（reason: `updatedAt 不能为空`）。`updatedAt` 不早于服务端版本才接受，否则该条进入 `conflicts`，客户端重新拉取服务端版本。
+- 采用**客户端生成 UUID 主键**，服务端按 id upsert（folders 先于 lists、**tags 先于 tasks** 处理；habits 先于 habitCheckins；focusSessions 在 tasks 之后处理：任务/习惯引用必须已存在，否则该条进 `conflicts`）。
+- **LWW**：所有 upsert（folder/list/tag/task/step/habit/habit_checkin/focus_session）必须携带 `updatedAt`；缺失时该条进入 `conflicts`（reason: `updatedAt 不能为空`）。`updatedAt` 不早于服务端版本才接受，否则该条进入 `conflicts`，客户端重新拉取服务端版本。
+- **兼容性**：旧客户端请求可省略 `habits/habitCheckins/focusSessions`，服务端按空数组处理；旧客户端会忽略新响应字段。
 - **push 水位线**：响应 `serverTime` 取本次 push 开始时刻（应用任何变更之前），不是结束时刻；客户端保存后立即 pull 该水位线，必须能拿到本次 push 生成的重复 occurrence 或其他变更。
 - **删除墓碑清单引用**：任务 `deleted=true` 且未携带 `listId` 时保留原有效清单；仅显式携带的 `listId` 不存在/已删除，或原清单已不存在/已删除时才清空。
 - **优先级兼容**：任务上报提供 `priority` 时以它为准并同步 `important`；未提供且旧 `important=true` 时按 `HIGH`，否则为 `NONE`。
 - **重复兼容**：`repeatWeekdays/repeatDayOfMonth/repeatUntil/repeatCount/repeatOccurrence` 进入同步协议；新重复字段缺失时回退旧 `repeatType + repeatInterval`。任务未完成 -> 完成的同步转换与 REST 共用重复服务，只生成下一次。
 - **标签唯一性**：sync 创建或重命名标签时，同样校验同一用户下未删除标签名唯一；撞名条目进入 `conflicts`。
 - **删除级联**：sync 删除分组会清除其清单的 `folderId`，删除清单会清除其任务的 `listId`；相关实体的 `updatedAt` 自动更新并可被 pull 拉取。
-- 返回 `{serverTime, conflicts: [{type, id, reason}]}`。
+- 返回 `{serverTime, conflicts: [{type, id, reason}]}`；`type` 可能为 `folder/list/tag/task/step/habit/habit_checkin/focus_session`。
+- **习惯与打卡**：归档习惯不能新增打卡；同一习惯同一天只能有一条打卡记录，冲突 id 进入 `conflicts`。
+- **专注记录**：关联任务必须属于当前用户且未删除；任务标题快照由服务端填写。
 - 已彻底清除（purged）的任务：pull 返回 `deleted=true, purged=true`；push 可传播 `purged`，但未带 `deleted=true` 且试图复活的条目进入 `conflicts`（reason: 任务已彻底删除）。回收站客户端按 `deleted && !purged` 过滤。
 
 ## 数据规范（软删除与审计字段）
 
-- **软删除**：所有表带 `deleted` 标记，删除操作只打标记并经同步传播，数据不物理清除；任务「彻底清除」仅追加 `purged` 标记，附件物理文件随之删除以回收存储。
+- **软删除**：所有表带 `deleted` 标记，删除操作只打标记并经同步传播，数据不物理清除；任务「彻底清除」仅追加 `purged` 标记，附件物理文件随之删除以回收存储。习惯归档使用 `archived`，不是删除。
 - **旧优先级回填**：服务启动时执行可重复的安全回填，仅把 `important=true` 且 `priority` 为 `NULL/NONE` 的旧任务升级为 `HIGH`，不覆盖已显式设置的 `LOW/MEDIUM/HIGH`。
 - **审计字段**：所有表由服务端自动填充 `createdBy/createdAt/updatedBy/updatedAt`。创建人/修改人为当前登录用户 ID；注册建号等无认证上下文的系统写库默认填 `SYSTEM`。
-- `createdBy/updatedBy` **仅落库**：不出现在任何 REST/MCP 响应中，也不接受客户端提交。`createdAt/updatedAt` 由服务端填充并在任务响应/pull 中返回；其中 `updatedAt` 是同步协议接受的 LWW 水位线字段。
+- `createdBy/updatedBy` **仅落库**：不出现在任何 REST/MCP 响应中，也不接受客户端提交。`createdAt/updatedAt` 由服务端填充并在各实体响应/pull 中返回；其中 `updatedAt` 是同步协议接受的 LWW 水位线字段。
 
 ## 错误格式
 

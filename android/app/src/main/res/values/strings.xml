@@ -3,4 +3,7 @@
     <string name="app_name">CloudTodo</string>
     <string name="reminder_channel_name">任务提醒</string>
     <string name="reminder_channel_desc">任务到期提醒通知</string>
+    <string name="focus_timer_channel_name">专注计时</string>
+    <string name="focus_timer_channel_desc">显示当前专注或休息倒计时</string>
+    <string name="focus_timer_title">专注计时</string>
 </resources>

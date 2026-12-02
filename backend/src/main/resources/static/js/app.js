@@ -16,6 +16,10 @@ const state = {
   tasks: new Map(),       // id -> task
   steps: new Map(),       // id -> step
   attachments: new Map(), // id -> attachment
+  habits: new Map(),        // id -> habit
+  habitCheckins: new Map(), // id -> habit checkin
+  focusSessions: new Map(), // id -> focus session
+  feature: null,            // null | focus | habits
   view: 'myday',          // myday | important | planned | calendar | all | completed | trash | list:<id> | tag:<id> | search:<kw>
   searchKeyword: '',
   searchCompleted: '',    // '' | 'false' | 'true'
@@ -414,7 +418,8 @@ function hideModal(modal) {
 }
 
 function visibleModal() {
-  return [els.createModal, els.listModal, els.folderModal, els.settingsModal, els.tagModal, els.batchModal]
+  return [els.createModal, els.listModal, els.folderModal, els.settingsModal, els.tagModal, els.batchModal,
+    $('focus-settings-modal'), $('focus-end-modal'), $('habit-modal')]
     .find((modal) => modal && !modal.classList.contains('hidden'));
 }
 
@@ -469,6 +474,9 @@ function applySync(data) {
     if (a.deleted) state.attachments.delete(a.id);
     else upsert(state.attachments, a);
   });
+  (data.habits || []).forEach((h) => upsert(state.habits, h));
+  (data.habitCheckins || []).forEach((c) => upsert(state.habitCheckins, c));
+  (data.focusSessions || []).forEach((s) => upsert(state.focusSessions, s));
   pruneSearchFilters();
 }
 
@@ -628,12 +636,14 @@ function renderAll() {
   renderDetail();
   renderBatchBar();
   scheduleReminderCheck();
+  if (window.renderFeatureState) window.renderFeatureState();
 }
 
 function setView(view) {
   clearTimeout(searchTimer);
   searchTimer = null;
   state.view = view;
+  state.feature = null;
   state.selectedTaskId = null;
   state.batchMode = false;
   state.selectedTaskIds.clear();
@@ -2616,6 +2626,7 @@ function performSearch() {
   }
   state.searchKeyword = kw;
   state.view = 'search:' + kw;
+  state.feature = null;
   state.selectedTaskId = null;
   state.batchMode = false;
   state.selectedTaskIds.clear();
@@ -3326,6 +3337,8 @@ function logout(callApi = true) {
   localStorage.removeItem('ct_token');
   localStorage.removeItem('ct_last_sync');
   state.tasks.clear(); state.lists.clear(); state.tags.clear(); state.steps.clear(); state.attachments.clear(); state.folders.clear();
+  state.habits.clear(); state.habitCheckins.clear(); state.focusSessions.clear(); state.feature = null;
+  document.dispatchEvent(new CustomEvent('cloudtodo:logout'));
   closeBatchModal();
   closeTagPicker();
   els.detailPanel.classList.add('hidden');
@@ -3626,7 +3639,8 @@ function bindEvents() {
       return;
     }
     if (e.key !== 'Escape') return;
-    [els.createModal, els.listModal, els.folderModal, els.settingsModal, els.tagModal, els.batchModal].forEach(hideModal);
+    [els.createModal, els.listModal, els.folderModal, els.settingsModal, els.tagModal, els.batchModal,
+      $('focus-settings-modal'), $('focus-end-modal'), $('habit-modal')].forEach(hideModal);
     els.sortMenu.classList.add('hidden');
     els.btnSort.setAttribute('aria-expanded', 'false');
     closeTagPicker();

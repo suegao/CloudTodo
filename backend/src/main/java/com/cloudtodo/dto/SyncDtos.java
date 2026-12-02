@@ -26,7 +26,10 @@ public final class SyncDtos {
                                       List<TagDto> tags,
                                       List<TaskDto> tasks,
                                       List<StepDto> steps,
-                                      List<AttachmentDto> attachments) {
+                                      List<AttachmentDto> attachments,
+                                      List<HabitDto> habits,
+                                      List<HabitCheckinDto> habitCheckins,
+                                      List<FocusSessionDto> focusSessions) {
     }
 
     /** 批量上报请求 */
@@ -34,7 +37,10 @@ public final class SyncDtos {
                               List<FolderUpsert> folders,
                               List<TagUpsert> tags,
                               List<TaskUpsert> tasks,
-                              List<StepUpsert> steps) {
+                              List<StepUpsert> steps,
+                              List<HabitUpsert> habits,
+                              List<HabitCheckinUpsert> habitCheckins,
+                              List<FocusSessionUpsert> focusSessions) {
 
         public PushRequest {
             if (lists == null) lists = List.of();
@@ -42,6 +48,9 @@ public final class SyncDtos {
             if (tags == null) tags = List.of();
             if (tasks == null) tasks = List.of();
             if (steps == null) steps = List.of();
+            if (habits == null) habits = List.of();
+            if (habitCheckins == null) habitCheckins = List.of();
+            if (focusSessions == null) focusSessions = List.of();
         }
     }
 
@@ -75,13 +84,31 @@ public final class SyncDtos {
                              Double sortOrder, boolean deleted, Instant updatedAt) {
     }
 
+    /** 习惯上报项；archived 与 deleted 均参与同步。 */
+    public record HabitUpsert(String id, String name, String icon, String color,
+                              boolean archived, boolean deleted, Instant updatedAt) {
+    }
+
+    /** 习惯打卡上报项；checkinDate 为客户端本地日期。 */
+    public record HabitCheckinUpsert(String id, String habitId, LocalDate checkinDate,
+                                     boolean completed, Instant checkedAt,
+                                     boolean deleted, Instant updatedAt) {
+    }
+
+    /** 专注记录上报项；status 使用字符串以便非法值进入 conflicts。 */
+    public record FocusSessionUpsert(String id, String taskId, LocalDate focusDate,
+                                     Instant startedAt, Instant endedAt,
+                                     int plannedDurationSeconds, int actualDurationSeconds,
+                                     String status, boolean deleted, Instant updatedAt) {
+    }
+
     /** 批量上报响应：被拒绝的项（服务端版本更新，客户端需重新拉取） */
     public record PushResponse(@Schema(description = "服务端当前时间；客户端下次以此作为 since 水位线", example = "2026-12-02T08:00:00Z") Instant serverTime,
                              @Schema(description = "冲突项列表；服务端版本较新的上报项被拒绝，客户端需重新拉取覆盖本地") List<ConflictItem> conflicts) {
     }
 
     /** 单条冲突：type 为实体类型（folder/list/task/step），reason 为拒绝原因 */
-    public record ConflictItem(@Schema(description = "实体类型", allowableValues = {"folder", "list", "task", "step"}, example = "task") String type,
+    public record ConflictItem(@Schema(description = "实体类型", allowableValues = {"folder", "list", "tag", "task", "step", "habit", "habit_checkin", "focus_session"}, example = "task") String type,
                                  @Schema(description = "冲突实体的 id", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") String id,
                                  @Schema(description = "拒绝原因", example = "服务端版本较新") String reason) {
     }

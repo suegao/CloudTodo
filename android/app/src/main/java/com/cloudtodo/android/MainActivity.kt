@@ -31,12 +31,16 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
 import com.cloudtodo.android.ServiceLocator
+import com.cloudtodo.android.focus.FocusTimerService
+import com.cloudtodo.android.ui.AppSection
 import com.cloudtodo.android.ui.LoginUiState
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.adaptive.AdaptiveHome
 import com.cloudtodo.android.ui.adaptive.AdaptiveLayoutPolicy
 import com.cloudtodo.android.ui.adaptive.PaneMode
 import com.cloudtodo.android.ui.adaptive.rememberFoldState
+import com.cloudtodo.android.ui.screens.FocusScreen
+import com.cloudtodo.android.ui.screens.HabitScreen
 import com.cloudtodo.android.ui.screens.LoginScreen
 import com.cloudtodo.android.ui.screens.MainScreen
 import com.cloudtodo.android.ui.screens.SettingsScreen
@@ -50,11 +54,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         val initialTaskId = intent.getStringExtra(com.cloudtodo.android.reminder.ReminderReceiver.Companion.EXTRA_TASK_ID)
+        val initialOpenFocus = intent.getBooleanExtra(FocusTimerService.EXTRA_OPEN_FOCUS, false)
         setContent {
             val appearance by ServiceLocator.settings.appearance.collectAsState(initial = com.cloudtodo.android.data.prefs.AppearanceMode.SYSTEM)
             val fontScale by ServiceLocator.settings.fontScale.collectAsState(initial = 1f)
             CloudTodoTheme(appearance = appearance, fontScale = fontScale) {
-                CloudTodoApp(initialTaskId = initialTaskId)
+                CloudTodoApp(initialTaskId = initialTaskId, initialOpenFocus = initialOpenFocus)
             }
         }
     }
@@ -80,7 +85,7 @@ private fun Context.findActivity(): Activity? {
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
-fun CloudTodoApp(initialTaskId: String? = null) {
+fun CloudTodoApp(initialTaskId: String? = null, initialOpenFocus: Boolean = false) {
     val viewModel: MainViewModel = viewModel()
     val loginState by viewModel.loginState.collectAsState()
 
@@ -119,6 +124,12 @@ fun CloudTodoApp(initialTaskId: String? = null) {
                     }
                 }
             }
+            LaunchedEffect(initialOpenFocus) {
+                if (initialOpenFocus) {
+                    viewModel.setSection(AppSection.FOCUS)
+                    if (layout.paneMode == PaneMode.Single) navController.navigate("focus")
+                }
+            }
 
             if (layout.paneMode == PaneMode.Single) {
                 // 紧凑屏：单栏 + 整屏详情（原有行为）
@@ -133,6 +144,32 @@ fun CloudTodoApp(initialTaskId: String? = null) {
                             },
                             onLogout = { viewModel.logout() },
                             onOpenSettings = { navController.navigate("settings") },
+                            onOpenFocus = {
+                                viewModel.setSection(AppSection.FOCUS)
+                                navController.navigate("focus")
+                            },
+                            onOpenHabits = {
+                                viewModel.setSection(AppSection.HABITS)
+                                navController.navigate("habits")
+                            },
+                        )
+                    }
+                    composable("focus") {
+                        FocusScreen(
+                            viewModel = viewModel,
+                            onBack = {
+                                viewModel.setSection(AppSection.TASKS)
+                                navController.popBackStack()
+                            },
+                        )
+                    }
+                    composable("habits") {
+                        HabitScreen(
+                            viewModel = viewModel,
+                            onBack = {
+                                viewModel.setSection(AppSection.TASKS)
+                                navController.popBackStack()
+                            },
                         )
                     }
                     composable("settings") {
@@ -157,6 +194,11 @@ fun CloudTodoApp(initialTaskId: String? = null) {
                             onBack = {
                                 viewModel.selectTask(null)
                                 navController.popBackStack()
+                            },
+                            onStartFocus = { taskId ->
+                                viewModel.startFocus("focus", taskId, false)
+                                viewModel.setSection(AppSection.FOCUS)
+                                navController.navigate("focus")
                             },
                         )
                     }

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cloudtodo.android.domain.model.FilterSpec
 import com.cloudtodo.android.domain.model.TaskFilter
+import com.cloudtodo.android.ui.AppSection
 import com.cloudtodo.android.ui.MainUiState
 import com.cloudtodo.android.ui.MainViewModel
 
@@ -67,11 +68,29 @@ fun AdaptiveNavigationRail(
                 RailEntry(
                     icon = filter.icon,
                     label = filter.label,
-                    selected = state.filter.filter == filter,
+                    selected = state.section == AppSection.TASKS && state.filter.filter == filter,
                     badge = railBadge(filter, state),
                     onClick = { viewModel.setFilter(FilterSpec(filter)) },
                 )
             }
+
+            HorizontalDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+            RailEntry(
+                icon = "⏱",
+                label = "专注",
+                selected = state.section == AppSection.FOCUS,
+                onClick = { viewModel.setSection(AppSection.FOCUS) },
+            )
+            RailEntry(
+                icon = "✅",
+                label = "习惯",
+                selected = state.section == AppSection.HABITS,
+                onClick = { viewModel.setSection(AppSection.HABITS) },
+            )
 
             HorizontalDivider(
                 modifier = Modifier

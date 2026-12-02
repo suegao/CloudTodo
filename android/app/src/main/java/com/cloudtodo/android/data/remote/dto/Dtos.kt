@@ -209,6 +209,82 @@ data class BatchTaskRequest(
     val priority: String? = null,
 )
 
+/* ---------------- 习惯 / 打卡 / 专注 ---------------- */
+
+@Serializable
+data class HabitDto(
+    val id: String = "",
+    val name: String = "",
+    val icon: String? = null,
+    val color: String? = null,
+    val archived: Boolean = false,
+    val deleted: Boolean = false,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class HabitCheckinDto(
+    val id: String = "",
+    val habitId: String = "",
+    val checkinDate: String = "",
+    val completed: Boolean = false,
+    val checkedAt: String? = null,
+    val deleted: Boolean = false,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class FocusSessionDto(
+    val id: String = "",
+    val taskId: String? = null,
+    val taskTitle: String = "自由专注",
+    val focusDate: String = "",
+    val startedAt: String = "",
+    val endedAt: String = "",
+    val plannedDurationSeconds: Int = 0,
+    val actualDurationSeconds: Int = 0,
+    val status: String = "COMPLETED",
+    val deleted: Boolean = false,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class HabitRequest(
+    val id: String? = null,
+    val name: String,
+    val icon: String? = null,
+    val color: String? = null,
+)
+
+@Serializable
+data class HabitUpdateRequest(
+    val name: String,
+    val icon: String? = null,
+    val color: String? = null,
+    val archived: Boolean = false,
+)
+
+@Serializable
+data class HabitCheckinRequest(
+    val id: String? = null,
+    val completed: Boolean,
+)
+
+@Serializable
+data class FocusSessionRequest(
+    val id: String,
+    val taskId: String? = null,
+    val focusDate: String,
+    val startedAt: String,
+    val endedAt: String,
+    val plannedDurationSeconds: Int,
+    val actualDurationSeconds: Int,
+    val status: String,
+)
+
 /* ---------------- 多端同步 ---------------- */
 
 /** GET /api/sync/changes 响应（含软删除实体） */
@@ -221,6 +297,9 @@ data class SyncChangesDto(
     val tasks: List<TaskDto> = emptyList(),
     val steps: List<StepDto> = emptyList(),
     val attachments: List<AttachmentDto> = emptyList(),
+    val habits: List<HabitDto> = emptyList(),
+    val habitCheckins: List<HabitCheckinDto> = emptyList(),
+    val focusSessions: List<FocusSessionDto> = emptyList(),
 )
 
 /** POST /api/sync/push 请求（客户端生成 UUID，按 id upsert；folders 先于 lists 处理） */
@@ -231,6 +310,9 @@ data class SyncPushDto(
     val tags: List<TagDto> = emptyList(),
     val tasks: List<TaskDto> = emptyList(),
     val steps: List<StepDto> = emptyList(),
+    val habits: List<HabitDto> = emptyList(),
+    val habitCheckins: List<HabitCheckinDto> = emptyList(),
+    val focusSessions: List<FocusSessionDto> = emptyList(),
 )
 
 /** LWW 冲突条目：updatedAt 早于服务端版本的记录被拒收 */

@@ -1,0 +1,75 @@
+/* 番茄钟与习惯打卡 Android 原型扩展；确认后同步 Compose。 */
+.feature-screen { background: var(--bg); }
+.focus-screen-body, .habit-screen-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 28px; }
+.focus-mode-tabs { display: flex; padding: 4px; border-radius: var(--r-pill); background: var(--surface2); }
+.focus-mode-tabs button { flex: 1; height: 34px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--text2); font: inherit; font-size: 13px; cursor: pointer; }
+.focus-mode-tabs button.active { background: var(--surface); color: var(--primary); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.focus-ring { --progress: 0deg; width: 232px; height: 232px; margin: 24px auto 18px; padding: 9px; border-radius: 50%; background: conic-gradient(var(--primary) var(--progress), var(--surface2) 0); }
+.focus-ring-inner { display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); }
+.focus-time { color: var(--text); font-size: 50px; font-weight: 600; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+.focus-state { margin-top: 4px; color: var(--text2); font-size: 12px; }
+.focus-task-row { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; }
+.focus-task-label { flex: 0 0 auto; color: var(--text2); font-size: 12px; }
+.focus-task-select { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.focus-controls { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.focus-controls .btn-filled { min-width: 148px; }
+.focus-noise-toggle { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 20px; color: var(--text2); font-size: 13px; }
+.focus-noise-toggle input { accent-color: var(--primary); }
+.focus-noise-state { color: var(--text2); font-size: 12px; }
+.focus-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.focus-stat { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--outline); }
+.focus-stat span { color: var(--text2); font-size: 12px; }
+.focus-stat strong { color: var(--text); font-size: 18px; }
+.focus-chart-card, .focus-history-card { margin-top: 12px; padding: 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--outline); }
+.focus-card-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; color: var(--text); font-weight: 600; font-size: 14px; }
+.focus-card-title small { color: var(--text2); font-size: 11px; font-weight: 400; }
+.focus-chart { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 6px; height: 132px; }
+.focus-bar-item { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+.focus-bar-track { display: flex; width: 100%; height: 100px; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--outline); }
+.focus-bar { width: min(22px, 72%); min-height: 3px; border-radius: 5px 5px 0 0; background: var(--primary); }
+.focus-bar-item.today .focus-bar { background: var(--primary-dark); }
+.focus-bar-label { color: var(--text2); font-size: 10px; }
+.focus-history-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--outline); }
+.focus-history-row:last-child { border-bottom: 0; }
+.focus-history-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
+.focus-history-meta { flex: 0 0 auto; color: var(--text2); font-size: 10px; }
+.focus-empty { padding: 22px 0; color: var(--text2); text-align: center; font-size: 13px; }
+
+.habit-today-list { display: flex; flex-direction: column; gap: 8px; }
+.habit-row { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--outline); }
+.habit-row.done { background: var(--success-subtle); border-color: transparent; }
+.habit-check { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border: 2px solid var(--text2); border-radius: 50%; background: transparent; color: white; font-size: 16px; cursor: pointer; }
+.habit-row.done .habit-check { border-color: var(--success); background: var(--success); }
+.habit-emoji { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: var(--r-sm); background: var(--surface2); font-size: 21px; }
+.habit-info { min-width: 0; flex: 1; }
+.habit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 14px; font-weight: 600; }
+.habit-meta { margin-top: 2px; color: var(--text2); font-size: 11px; }
+.habit-edit { flex: 0 0 auto; width: 32px; height: 32px; }
+.habit-archived { margin-top: 20px; }
+.habit-archived-title { margin-bottom: 8px; color: var(--text2); font-size: 12px; font-weight: 600; }
+.habit-archived .habit-row { opacity: .72; }
+.habit-overview-card { margin-top: 16px; padding: 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--outline); }
+.habit-overview-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+.habit-overview-head span { color: var(--text2); font-size: 13px; }
+.habit-overview-head strong { color: var(--primary); font-size: 22px; }
+.habit-calendar-week, .habit-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.habit-calendar-week { margin-bottom: 5px; color: var(--text2); font-size: 10px; text-align: center; }
+.habit-day { display: grid; aspect-ratio: 1; place-items: center; border-radius: var(--r-sm); color: var(--text2); font-size: 11px; }
+.habit-day.done { background: var(--success); color: white; font-weight: 600; }
+.habit-day.today { outline: 2px solid var(--primary); outline-offset: 1px; }
+.habit-day.muted { opacity: .3; }
+.habit-legend { display: flex; gap: 14px; margin-top: 12px; color: var(--text2); font-size: 10px; }
+.habit-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.habit-legend i { width: 9px; height: 9px; border-radius: 3px; background: var(--surface2); }
+.habit-legend i.done { background: var(--success); }
+.habit-tip { padding: 4px 6px; color: var(--text2); font-size: 10px; line-height: 1.6; }
+.habit-icon-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.habit-icon-choice { width: 38px; height: 38px; border: 1px solid var(--outline); border-radius: var(--r-sm); background: var(--surface); font-size: 20px; cursor: pointer; }
+.habit-icon-choice.active { border-color: var(--primary); background: var(--primary-light); }
+.habit-archive-check { margin-top: 10px; }
+
+.phone.wide #screen-focus, .phone.wide #screen-habits { flex: 1 1 0; min-width: 0; }
+.phone.wide .focus-screen-body { max-width: 720px; width: 100%; margin: 0 auto; padding: 20px 28px 36px; }
+.phone.wide .habit-screen-body { max-width: 760px; width: 100%; margin: 0 auto; padding: 20px 28px 36px; }
+.phone.wide .focus-ring { width: 260px; height: 260px; }
+.phone.wide .focus-stats-grid { grid-template-columns: 1fr 1fr; }

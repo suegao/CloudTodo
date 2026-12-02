@@ -6,7 +6,14 @@ import com.cloudtodo.android.data.remote.dto.AuthResponse
 import com.cloudtodo.android.data.remote.dto.BatchTaskRequest
 import com.cloudtodo.android.data.remote.dto.CryptoKeyDto
 import com.cloudtodo.android.data.remote.dto.EncryptedAuthRequest
+import com.cloudtodo.android.data.remote.dto.FocusSessionDto
+import com.cloudtodo.android.data.remote.dto.FocusSessionRequest
 import com.cloudtodo.android.data.remote.dto.FolderDto
+import com.cloudtodo.android.data.remote.dto.HabitCheckinDto
+import com.cloudtodo.android.data.remote.dto.HabitCheckinRequest
+import com.cloudtodo.android.data.remote.dto.HabitDto
+import com.cloudtodo.android.data.remote.dto.HabitRequest
+import com.cloudtodo.android.data.remote.dto.HabitUpdateRequest
 import com.cloudtodo.android.data.remote.dto.ListDto
 import com.cloudtodo.android.data.remote.dto.SmartParseDto
 import com.cloudtodo.android.data.remote.dto.SmartParseRequest
@@ -165,6 +172,39 @@ interface ApiService {
 
     @DELETE("api/steps/{id}")
     suspend fun deleteStep(@Path("id") id: String): Response<Unit>
+
+    /* ---------------- 习惯 / 打卡 ---------------- */
+
+    @GET("api/habits")
+    suspend fun habits(@Query("includeArchived") includeArchived: Boolean = false): List<HabitDto>
+
+    @POST("api/habits")
+    suspend fun createHabit(@Body body: HabitRequest): HabitDto
+
+    @PUT("api/habits/{id}")
+    suspend fun updateHabit(@Path("id") id: String, @Body body: HabitUpdateRequest): HabitDto
+
+    @GET("api/habits/{id}/checkins")
+    suspend fun habitCheckins(@Path("id") id: String): List<HabitCheckinDto>
+
+    @PUT("api/habits/{id}/checkins/{date}")
+    suspend fun setHabitCheckin(
+        @Path("id") id: String,
+        @Path("date") date: String,
+        @Body body: HabitCheckinRequest,
+    ): HabitCheckinDto
+
+    /* ---------------- 专注记录 ---------------- */
+
+    @GET("api/focus/sessions")
+    suspend fun focusSessions(
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Query("taskId") taskId: String? = null,
+    ): List<FocusSessionDto>
+
+    @POST("api/focus/sessions")
+    suspend fun createFocusSession(@Body body: FocusSessionRequest): FocusSessionDto
 
     /* ---------------- 附件 ---------------- */
 

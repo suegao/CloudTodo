@@ -6,13 +6,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudtodo.android.ServiceLocator
 import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
+import com.cloudtodo.android.data.local.db.entity.FocusSessionEntity
 import com.cloudtodo.android.data.local.db.entity.FolderEntity
+import com.cloudtodo.android.data.local.db.entity.HabitCheckinEntity
+import com.cloudtodo.android.data.local.db.entity.HabitEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.data.repository.SmartListCounts
+import com.cloudtodo.android.data.prefs.ActiveFocusTimer
 import com.cloudtodo.android.data.prefs.AppearanceMode
+import com.cloudtodo.android.data.prefs.FocusDurations
 import com.cloudtodo.android.data.prefs.SettingsStore
 import com.cloudtodo.android.data.remote.dto.SmartParseDto
 import com.cloudtodo.android.data.remote.ServerUrls
@@ -23,6 +28,7 @@ import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.domain.model.TaskPriority
 import com.cloudtodo.android.domain.model.effectivePriority
 import com.cloudtodo.android.domain.model.isHighPriority
+import com.cloudtodo.android.focus.FocusTimerService
 import com.cloudtodo.android.reminder.ReminderScheduler
 import com.cloudtodo.android.util.DateUtils
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -90,6 +96,7 @@ data class MainUiState(
     val selectedTaskIds: Set<String> = emptySet(),
     /** 宽屏概览栏请求打开完整添加对话框 */
     val addRequest: Int = 0,
+    val section: AppSection = AppSection.TASKS,
 )
 
 /**
@@ -138,6 +145,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val myDayTasks: StateFlow<List<TaskEntity>> =
         repo.observeMyDayAll()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val habits: StateFlow<List<HabitEntity>> =
+        repo.observeHabits().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val habitCheckins: StateFlow<List<HabitCheckinEntity>> =
+        repo.observeHabitCheckins().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val focusSessions: StateFlow<List<FocusSessionEntity>> =
+        repo.observeFocusSessions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val focusTimer: StateFlow<ActiveFocusTimer?> = FocusTimerService.state
+    val focusDurations: StateFlow<FocusDurations> =
+        ServiceLocator.focusTimerStore.durations.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FocusDurations())
 
     init {
         viewModelScope.launch {
@@ -195,6 +212,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _mainState.update { it.copy(storageType = type) }
             }
         }
+        viewModelScope.launch { FocusTimerService.settleIfNeeded(getApplication()) }
     }
 
     /** 本地排序（与 Web 端一致的排序选项） */
@@ -286,7 +304,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFilter(filter: FilterSpec) {
         _filter.value = filter
-        _mainState.update { it.copy(selectionMode = false, selectedTaskIds = emptySet()) }
+        _mainState.update { it.copy(section = AppSection.TASKS, selectionMode = false, selectedTaskIds = emptySet()) }
+    }
+
+    fun setSection(section: AppSection) {
+        _mainState.update { it.copy(section = section) }
+        if (section != AppSection.TASKS) _selectedId.value = null
+    }
+
+    /* ---------------- 习惯 / 打卡 ---------------- */
+
+    fun createHabit(name: String, icon: String?, color: String?) = launchRepo {
+        repo.createHabit(name, icon, color)
+    }
+
+    fun updateHabit(id: String, name: String, icon: String?, color: String?, archived: Boolean) = launchRepo {
+        repo.updateHabit(id, name, icon, color, archived)
+    }
+
+    fun toggleHabitCheckin(habitId: String) {
+        val checked = habitCheckins.value.any { !it.deleted && it.habitId == habitId && it.checkinDate == DateUtils.today() && it.completed }
+        launchRepo { repo.setHabitCheckin(habitId, DateUtils.today(), !checked) }
+    }
+
+    /* ---------------- 专注 ---------------- */
+
+    fun startFocus(mode: String, taskId: String? = null, noiseEnabled: Boolean = false) {
+        val minutes = when (mode) {
+            "short" -> focusDurations.value.short
+            "long" -> focusDurations.value.long
+            else -> focusDurations.value.focus
+        }
+        FocusTimerService.start(getApplication(), mode, minutes * 60, taskId, noiseEnabled)
+    }
+
+    fun pauseFocus() = FocusTimerService.pause(getApplication())
+    fun resumeFocus() = FocusTimerService.resume(getApplication())
+    fun stopFocus() = FocusTimerService.stop(getApplication())
+    fun discardFocus() = FocusTimerService.discard(getApplication())
+    fun setFocusNoise(enabled: Boolean) = FocusTimerService.setNoise(getApplication(), enabled)
+
+    fun saveFocusDurations(durations: FocusDurations) {
+        viewModelScope.launch { ServiceLocator.focusTimerStore.saveDurations(durations) }
     }
 
     fun selectTask(id: String?) {

@@ -33,6 +33,8 @@ class OpenApiFlowTest extends ApiTestBase {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/tasks']").exists())
+                .andExpect(jsonPath("$.paths['/api/habits']").exists())
+                .andExpect(jsonPath("$.paths['/api/focus/sessions']").exists())
                 .andExpect(jsonPath("$.paths['/api/sync/push']").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth").exists());
     }

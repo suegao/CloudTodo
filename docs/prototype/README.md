@@ -224,3 +224,12 @@ CloudTodo 的页面原型：纯静态、零依赖，**双击对应 `index.html` 
 - **Android 原型**：同上，并增加标准 list-detail 宽屏布局、长按改期、设置页、手动主题与基础字号。
 - **智能语法规则**：`明天下午3点` 与裸 `明天3点` 均解析为 `15:00`，`明天早上3点` 为 `03:00`；识别 chip 可取消并恢复原文。
 - **真实实现状态**：后端任务模型/sync/批量接口、Web SPA、Android Compose 已同步落地；最终验证结果以仓库测试与联调记录为准。
+
+## 2026-12-02：番茄钟与习惯打卡（已确认并实现）
+
+- **范围**：Web + Android 双端云同步；专注记录与习惯/打卡进入现有 sync 协议，活动计时器仅保存在当前设备。
+- **专注**：专注/短休息/长休息、25/5/15 默认时长、关联任务、本地白噪音、前台计时、提前保存/丢弃、近 7 天专注分钟与完成次数、历史记录。
+- **习惯**：每日习惯新建/编辑/归档/恢复、今日打卡/取消、连续天数、本月完成天数、月历。
+- **Web 原型**：`web/index.html` 新增专注/习惯视图、时长设置、结束确认、习惯编辑与白噪音开关。
+- **Android 原型**：`android/index.html` 新增同等页面，并验证紧凑/宽屏入口。
+- **真实实现**：后端 `Habit/HabitCheckin/FocusSession` + REST/sync + Flyway V2；Web `static/js/focus-habits.js`；Android Room v5、`FocusTimerService`、`FocusScreen`、`HabitScreen` 与导航接入。

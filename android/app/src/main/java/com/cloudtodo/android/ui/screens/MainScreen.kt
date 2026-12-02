@@ -108,6 +108,7 @@ import com.cloudtodo.android.domain.model.TaskGrouper
 import com.cloudtodo.android.domain.model.TaskPriority
 import com.cloudtodo.android.domain.model.effectivePriority
 import com.cloudtodo.android.domain.model.isHighPriority
+import com.cloudtodo.android.ui.AppSection
 import com.cloudtodo.android.ui.MainUiState
 import com.cloudtodo.android.ui.MainViewModel
 import com.cloudtodo.android.ui.SortMode
@@ -125,6 +126,8 @@ fun MainScreen(
     onOpenTask: (String) -> Unit,
     onLogout: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenFocus: () -> Unit = {},
+    onOpenHabits: () -> Unit = {},
 ) {
     TaskListPane(
         state = state,
@@ -132,6 +135,8 @@ fun MainScreen(
         onOpenTask = onOpenTask,
         onLogout = onLogout,
         onOpenSettings = onOpenSettings,
+        onOpenFocus = onOpenFocus,
+        onOpenHabits = onOpenHabits,
     )
 }
 
@@ -154,6 +159,8 @@ fun TaskListPane(
     onOpenTask: (String) -> Unit,
     onLogout: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenFocus: () -> Unit = {},
+    onOpenHabits: () -> Unit = {},
 ) {
     val drawerState = androidx.compose.material3.rememberDrawerState(
         androidx.compose.material3.DrawerValue.Closed,
@@ -219,6 +226,8 @@ fun TaskListPane(
                     onRenameTag = { id, name -> viewModel.renameTag(id, name) },
                     onDeleteTag = { id -> viewModel.deleteTag(id) },
                     onOpenSettings = onOpenSettings,
+                    onOpenFocus = onOpenFocus,
+                    onOpenHabits = onOpenHabits,
                     onLogout = onLogout,
                 )
             }
@@ -506,6 +515,8 @@ private fun DrawerContent(
     onRenameTag: (String, String) -> Unit,
     onDeleteTag: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFocus: () -> Unit,
+    onOpenHabits: () -> Unit,
     onLogout: () -> Unit,
 ) {
     var showFolderDialog by remember { mutableStateOf(false) }
@@ -553,6 +564,22 @@ private fun DrawerContent(
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
+
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        NavigationDrawerItem(
+            label = { Text("专注") },
+            icon = { Text("⏱") },
+            selected = state.section == AppSection.FOCUS,
+            onClick = onOpenFocus,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        NavigationDrawerItem(
+            label = { Text("习惯") },
+            icon = { Text("✅") },
+            selected = state.section == AppSection.HABITS,
+            onClick = onOpenHabits,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
 
         // 清单区
         Row(

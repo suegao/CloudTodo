@@ -6,7 +6,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.cloudtodo.android.data.local.db.AppDatabase
 import com.cloudtodo.android.data.local.db.entity.AttachmentEntity
+import com.cloudtodo.android.data.local.db.entity.FocusSessionEntity
 import com.cloudtodo.android.data.local.db.entity.FolderEntity
+import com.cloudtodo.android.data.local.db.entity.HabitCheckinEntity
+import com.cloudtodo.android.data.local.db.entity.HabitEntity
 import com.cloudtodo.android.data.local.db.entity.ListEntity
 import com.cloudtodo.android.data.local.db.entity.StepEntity
 import com.cloudtodo.android.data.local.db.entity.TagEntity
@@ -30,6 +33,7 @@ import com.cloudtodo.android.data.remote.dto.SyncPushDto
 import com.cloudtodo.android.data.remote.dto.TagDto
 import com.cloudtodo.android.data.remote.dto.TaskDto
 import com.cloudtodo.android.domain.model.FilterSpec
+import com.cloudtodo.android.domain.model.HabitCheckinId
 import com.cloudtodo.android.domain.model.RepeatRules
 import com.cloudtodo.android.domain.model.SearchDateFilter
 import com.cloudtodo.android.domain.model.TaskDraft
@@ -37,6 +41,7 @@ import com.cloudtodo.android.domain.model.TaskFilter
 import com.cloudtodo.android.domain.model.TaskPriority
 import com.cloudtodo.android.domain.model.effectivePriority
 import com.cloudtodo.android.domain.model.isHighPriority
+import com.cloudtodo.android.focus.FocusTimerService
 import com.cloudtodo.android.reminder.ReminderScheduler
 import com.cloudtodo.android.sync.SyncScheduler
 import com.cloudtodo.android.sync.SyncWaterlinePolicy
@@ -167,6 +172,9 @@ class TodoRepository(
     fun observeTask(id: String): Flow<TaskEntity?> = db.taskDao().observeById(id)
     fun observeSteps(taskId: String): Flow<List<StepEntity>> = db.stepDao().observeByTask(taskId)
     fun observeAttachments(taskId: String): Flow<List<AttachmentEntity>> = db.attachmentDao().observeByTask(taskId)
+    fun observeHabits(): Flow<List<HabitEntity>> = db.habitDao().observeAll()
+    fun observeHabitCheckins(): Flow<List<HabitCheckinEntity>> = db.habitCheckinDao().observeAll()
+    fun observeFocusSessions(): Flow<List<FocusSessionEntity>> = db.focusSessionDao().observeAll()
 
     private fun matchesSpec(task: TaskEntity, spec: FilterSpec): Boolean {
         val today = DateUtils.today()
@@ -258,6 +266,7 @@ class TodoRepository(
 
     /** 登出 / 换号：清空本地缓存与同步水位 */
     private suspend fun resetLocalData() {
+        FocusTimerService.resetLocal(application)
         ReminderScheduler.cancelAllKnown(application)
         db.taskDao().deleteAll()
         db.listDao().deleteAll()
@@ -265,6 +274,9 @@ class TodoRepository(
         db.tagDao().deleteAll()
         db.stepDao().deleteAll()
         db.attachmentDao().deleteAll()
+        db.habitDao().deleteAll()
+        db.habitCheckinDao().deleteAll()
+        db.focusSessionDao().deleteAll()
         settings.setSyncSince("")
     }
 
@@ -877,6 +889,95 @@ class TodoRepository(
         db.attachmentDao().deleteById(attachmentId)
     }
 
+    /* ---------------- 习惯 / 打卡 / 专注（本地优先） ---------------- */
+
+    suspend fun createHabit(name: String, icon: String?, color: String?): HabitEntity {
+        val now = DateUtils.nowIso()
+        val habit = HabitEntity(
+            id = UUID.randomUUID().toString(),
+            name = name.trim(),
+            icon = icon,
+            color = color,
+            archived = false,
+            deleted = false,
+            dirty = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        db.habitDao().upsert(habit)
+        requestSync()
+        return habit
+    }
+
+    suspend fun updateHabit(id: String, name: String, icon: String?, color: String?, archived: Boolean) {
+        val old = db.habitDao().getById(id) ?: return
+        val now = DateUtils.nowIso()
+        db.habitDao().upsert(old.copy(
+            name = name.trim(), icon = icon, color = color, archived = archived,
+            deleted = false, dirty = true, updatedAt = now,
+        ))
+        requestSync()
+    }
+
+    suspend fun setHabitCheckin(habitId: String, date: String, completed: Boolean): HabitCheckinEntity? {
+        val habit = db.habitDao().getById(habitId) ?: return null
+        if (habit.archived && completed) return null
+        val now = DateUtils.nowIso()
+        val id = HabitCheckinId.of(habitId, java.time.LocalDate.parse(date))
+        val old = db.habitCheckinDao().getByHabitAndDate(habitId, date)
+        val checkin = old?.copy(
+            completed = completed,
+            checkedAt = if (completed) now else null,
+            deleted = false,
+            dirty = true,
+            updatedAt = now,
+        ) ?: HabitCheckinEntity(
+            id = id,
+            habitId = habitId,
+            checkinDate = date,
+            completed = completed,
+            checkedAt = if (completed) now else null,
+            deleted = false,
+            dirty = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        db.habitCheckinDao().upsert(checkin)
+        requestSync()
+        return checkin
+    }
+
+    suspend fun saveFocusSession(
+        taskId: String?,
+        focusDate: String,
+        startedAt: String,
+        endedAt: String,
+        plannedDurationSeconds: Int,
+        actualDurationSeconds: Int,
+        status: String,
+    ): FocusSessionEntity {
+        val now = DateUtils.nowIso()
+        val taskTitle = taskId?.let { db.taskDao().getById(it)?.title } ?: "自由专注"
+        val session = FocusSessionEntity(
+            id = UUID.randomUUID().toString(),
+            taskId = taskId,
+            taskTitle = taskTitle,
+            focusDate = focusDate,
+            startedAt = startedAt,
+            endedAt = endedAt,
+            plannedDurationSeconds = plannedDurationSeconds,
+            actualDurationSeconds = actualDurationSeconds,
+            status = status,
+            deleted = false,
+            dirty = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        db.focusSessionDao().upsert(session)
+        requestSync()
+        return session
+    }
+
     /* ---------------- 多端同步 ---------------- */
 
     /**
@@ -967,6 +1068,27 @@ class TodoRepository(
         if (stepUpserts.isNotEmpty()) db.stepDao().upsertAll(stepUpserts)
 
         if (changes.attachments.isNotEmpty()) db.attachmentDao().upsertAll(changes.attachments.map { it.toEntity() })
+
+        val localHabits = db.habitDao().getByIds(changes.habits.map { it.id }).associateBy { it.id }
+        val habitUpserts = changes.habits.mapNotNull { dto ->
+            val local = localHabits[dto.id]
+            if (local != null && local.dirty && (local.updatedAt ?: "") >= (dto.updatedAt ?: "")) null else dto.toEntity()
+        }
+        if (habitUpserts.isNotEmpty()) db.habitDao().upsertAll(habitUpserts)
+
+        val localCheckins = db.habitCheckinDao().getByIds(changes.habitCheckins.map { it.id }).associateBy { it.id }
+        val checkinUpserts = changes.habitCheckins.mapNotNull { dto ->
+            val local = localCheckins[dto.id]
+            if (local != null && local.dirty && (local.updatedAt ?: "") >= (dto.updatedAt ?: "")) null else dto.toEntity()
+        }
+        if (checkinUpserts.isNotEmpty()) db.habitCheckinDao().upsertAll(checkinUpserts)
+
+        val localSessions = db.focusSessionDao().getByIds(changes.focusSessions.map { it.id }).associateBy { it.id }
+        val sessionUpserts = changes.focusSessions.mapNotNull { dto ->
+            val local = localSessions[dto.id]
+            if (local != null && local.dirty && (local.updatedAt ?: "") >= (dto.updatedAt ?: "")) null else dto.toEntity()
+        }
+        if (sessionUpserts.isNotEmpty()) db.focusSessionDao().upsertAll(sessionUpserts)
         return changes
     }
 
@@ -977,7 +1099,11 @@ class TodoRepository(
         val tags = db.tagDao().dirtyTags()
         val tasks = db.taskDao().dirtyTasks()
         val steps = db.stepDao().dirtySteps()
-        if (folders.isEmpty() && lists.isEmpty() && tags.isEmpty() && tasks.isEmpty() && steps.isEmpty()) {
+        val habits = db.habitDao().dirtyHabits()
+        val checkins = db.habitCheckinDao().dirtyCheckins()
+        val sessions = db.focusSessionDao().dirtySessions()
+        if (folders.isEmpty() && lists.isEmpty() && tags.isEmpty() && tasks.isEmpty() && steps.isEmpty()
+            && habits.isEmpty() && checkins.isEmpty() && sessions.isEmpty()) {
             return "" to 0
         }
         val result = api.pushChanges(
@@ -987,6 +1113,9 @@ class TodoRepository(
                 tags = tags.map { it.toDto() },
                 tasks = tasks.map { it.toDto() },
                 steps = steps.map { it.toDto() },
+                habits = habits.map { it.toDto() },
+                habitCheckins = checkins.map { it.toDto() },
+                focusSessions = sessions.map { it.toDto() },
             ),
         )
         // 原子条件清脏：只清理仍等于推送时 updatedAt 的记录，请求期间的新编辑保留 dirty。
@@ -995,6 +1124,9 @@ class TodoRepository(
         tags.forEach { db.tagDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
         tasks.forEach { db.taskDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
         steps.forEach { db.stepDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        habits.forEach { db.habitDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        checkins.forEach { db.habitCheckinDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
+        sessions.forEach { db.focusSessionDao().markCleanIfUpdatedAt(it.id, it.updatedAt) }
         return result.serverTime to result.conflicts.size
     }
 
@@ -1176,6 +1308,83 @@ internal fun AttachmentDto.toEntity(): AttachmentEntity = AttachmentEntity(
     name = name,
     size = size,
     downloadUrl = downloadUrl,
+    deleted = deleted,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun HabitDto.toEntity(dirty: Boolean = false): HabitEntity = HabitEntity(
+    id = id,
+    name = name,
+    icon = icon,
+    color = color,
+    archived = archived,
+    deleted = deleted,
+    dirty = dirty,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun HabitEntity.toDto(): HabitDto = HabitDto(
+    id = id,
+    name = name,
+    icon = icon,
+    color = color,
+    archived = archived,
+    deleted = deleted,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun HabitCheckinDto.toEntity(dirty: Boolean = false): HabitCheckinEntity = HabitCheckinEntity(
+    id = id,
+    habitId = habitId,
+    checkinDate = checkinDate,
+    completed = completed,
+    checkedAt = checkedAt,
+    deleted = deleted,
+    dirty = dirty,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun HabitCheckinEntity.toDto(): HabitCheckinDto = HabitCheckinDto(
+    id = id,
+    habitId = habitId,
+    checkinDate = checkinDate,
+    completed = completed,
+    checkedAt = checkedAt,
+    deleted = deleted,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun FocusSessionDto.toEntity(dirty: Boolean = false): FocusSessionEntity = FocusSessionEntity(
+    id = id,
+    taskId = taskId,
+    taskTitle = taskTitle,
+    focusDate = focusDate,
+    startedAt = startedAt,
+    endedAt = endedAt,
+    plannedDurationSeconds = plannedDurationSeconds,
+    actualDurationSeconds = actualDurationSeconds,
+    status = status,
+    deleted = deleted,
+    dirty = dirty,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun FocusSessionEntity.toDto(): FocusSessionDto = FocusSessionDto(
+    id = id,
+    taskId = taskId,
+    taskTitle = taskTitle,
+    focusDate = focusDate,
+    startedAt = startedAt,
+    endedAt = endedAt,
+    plannedDurationSeconds = plannedDurationSeconds,
+    actualDurationSeconds = actualDurationSeconds,
+    status = status,
     deleted = deleted,
     createdAt = createdAt,
     updatedAt = updatedAt,

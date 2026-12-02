@@ -18,6 +18,7 @@
   <title>CloudTodo Android 原型</title>
   <link rel="stylesheet" href="css/android.css">
   <link rel="stylesheet" href="css/proto.css">
+  <link rel="stylesheet" href="css/focus-habits.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>">
 </head>
 <body>
@@ -147,6 +148,44 @@
         <button id="fab" class="fab" type="button"><i data-icon="add"></i>添加任务</button>
       </section>
 
+      <!-- ==================== 专注（FocusScreen） ==================== -->
+      <section id="screen-focus" class="screen feature-screen hidden">
+        <header class="topbar">
+          <button id="focus-back" class="icon-btn" title="返回"><i data-icon="back"></i></button>
+          <div class="topbar-titles"><div class="topbar-title-text">专注</div><div class="topbar-subtitle">把注意力留给眼前的一件事</div></div>
+          <div class="topbar-actions"><button id="focus-settings-btn" class="icon-btn" title="时长设置"><i data-icon="sort"></i></button></div>
+        </header>
+        <div class="focus-screen-body">
+          <div id="focus-mode-tabs" class="focus-mode-tabs" role="tablist" aria-label="计时模式">
+            <button class="active" type="button" data-focus-mode="focus">专注</button>
+            <button type="button" data-focus-mode="short">短休息</button>
+            <button type="button" data-focus-mode="long">长休息</button>
+          </div>
+          <div id="focus-ring" class="focus-ring"><div class="focus-ring-inner"><div id="focus-time" class="focus-time">25:00</div><div id="focus-state" class="focus-state">准备开始</div></div></div>
+          <div class="focus-task-row"><span class="focus-task-label">关联任务</span><select id="focus-task-select" class="focus-task-select" aria-label="关联任务"><option value="">不关联任务</option></select></div>
+          <div id="focus-controls" class="focus-controls"><button id="focus-toggle" class="btn-filled" type="button">开始专注</button><button id="focus-end" class="text-btn hidden" type="button">结束</button></div>
+          <label class="focus-noise-toggle"><input id="focus-noise" type="checkbox"><span>白噪音</span><span id="focus-noise-state" class="focus-noise-state">关闭</span></label>
+          <div class="focus-stats-grid"><div class="focus-stat"><span>今日专注</span><strong id="focus-today-minutes">0 分钟</strong></div><div class="focus-stat"><span>完成番茄</span><strong id="focus-today-count">0 个</strong></div></div>
+          <div class="focus-chart-card"><div class="focus-card-title"><span>近 7 天</span><small>专注分钟</small></div><div id="focus-chart" class="focus-chart"></div></div>
+          <div class="focus-history-card"><div class="focus-card-title"><span>最近记录</span></div><div id="focus-history" class="focus-history"></div></div>
+        </div>
+      </section>
+
+      <!-- ==================== 习惯（HabitScreen） ==================== -->
+      <section id="screen-habits" class="screen feature-screen hidden">
+        <header class="topbar">
+          <button id="habits-back" class="icon-btn" title="返回"><i data-icon="back"></i></button>
+          <div class="topbar-titles"><div class="topbar-title-text">习惯</div><div id="habits-subtitle" class="topbar-subtitle">每天一点，持续发生</div></div>
+          <div class="topbar-actions"><button id="habit-add" class="icon-btn" title="新建习惯"><i data-icon="add"></i></button></div>
+        </header>
+        <div class="habit-screen-body">
+          <div id="habit-today-list" class="habit-today-list"></div>
+          <div id="habit-archived" class="habit-archived hidden"></div>
+          <div class="habit-overview-card"><div class="habit-overview-head"><span>本月完成</span><strong id="habit-month-count">0 天</strong></div><div id="habit-calendar" class="habit-calendar"></div><div class="habit-legend"><span><i class="done"></i>已打卡</span><span><i></i>未打卡</span></div></div>
+          <div class="habit-tip">连续天数按今天（未打卡则从昨天）向前计算，断一天即重新开始。</div>
+        </div>
+      </section>
+
       <!-- ==================== 任务详情（TaskDetailScreen.kt） ==================== -->
       <section id="screen-detail" class="screen hidden">
         <header class="topbar">
@@ -155,6 +194,7 @@
             <div class="topbar-title-text">任务详情</div>
           </div>
           <div class="topbar-actions">
+            <button id="btn-focus-task" class="text-btn" type="button">▶ 专注</button>
             <button id="btn-star" class="text-btn" type="button">☆ 标星</button>
           </div>
         </header>
@@ -187,6 +227,7 @@
       <aside id="drawer" class="drawer">
         <div class="drawer-header">CloudTodo</div>
         <nav id="drawer-smart" class="drawer-nav"></nav>
+        <div id="drawer-efficiency" class="drawer-section"></div>
         <div class="drawer-section">
           <div class="drawer-section-head">
             <span>清单</span>
@@ -401,6 +442,36 @@
         </div>
       </div>
 
+      <!-- 专注时长设置 -->
+      <div id="dlg-focus-settings" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title">专注时长设置</div>
+        <div class="dlg-body">
+          <div class="otf"><span class="otf-label">专注（分钟）</span><input id="focus-minutes" type="number" min="1" max="120" value="25"></div>
+          <div class="otf"><span class="otf-label">短休息（分钟）</span><input id="short-minutes" type="number" min="1" max="120" value="5"></div>
+          <div class="otf"><span class="otf-label">长休息（分钟）</span><input id="long-minutes" type="number" min="1" max="120" value="15"></div>
+        </div>
+        <div class="dlg-actions"><button class="text-btn" data-dlg-close type="button">取消</button><button id="focus-settings-save" class="text-btn primary" type="button">保存</button></div>
+      </div>
+
+      <!-- 结束专注确认 -->
+      <div id="dlg-focus-end" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title">结束本次专注？</div>
+        <div class="dlg-body"><div class="confirm-text">已专注 <strong id="focus-elapsed">0 分钟</strong>。可以保存为提前结束记录，或直接丢弃。</div></div>
+        <div class="dlg-actions"><button id="focus-discard" class="text-btn danger" type="button">丢弃</button><button id="focus-save" class="text-btn primary" type="button">保存记录</button></div>
+      </div>
+
+      <!-- 习惯编辑 -->
+      <div id="dlg-habit" class="dlg hidden" role="dialog" aria-modal="true">
+        <div class="dlg-title" id="habit-dlg-title">新建习惯</div>
+        <div class="dlg-body dlg-scroll">
+          <div class="otf"><span class="otf-label">习惯名称</span><input id="habit-name" type="text" maxlength="128" placeholder="如：阅读 20 分钟"></div>
+          <div class="dlg-field-label">图标</div><div id="habit-icon-picker" class="habit-icon-picker"></div>
+          <div class="dlg-field-label">主题色</div><div id="habit-color-picker" class="color-dots"></div>
+          <label class="check-line habit-archive-check"><input id="habit-archive-flag" type="checkbox"><span>已归档</span></label>
+        </div>
+        <div class="dlg-actions"><button class="text-btn" data-dlg-close type="button">取消</button><button id="habit-save" class="text-btn primary" type="button">保存</button></div>
+      </div>
+
       <!-- 下拉菜单挂载层（排序 / 更多 / 清单选择 / 重复） -->
       <div id="menu-layer"></div>
 
@@ -418,5 +489,6 @@
   <script src="js/emoji-data.js"></script>
   <script src="js/mock-data.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/focus-habits.js"></script>
 </body>
 </html>

@@ -1,14 +1,21 @@
 package com.cloudtodo.service;
 
 import com.cloudtodo.dto.AttachmentDto;
+import com.cloudtodo.dto.FocusSessionDto;
 import com.cloudtodo.dto.FolderDto;
+import com.cloudtodo.dto.HabitCheckinDto;
+import com.cloudtodo.dto.HabitDto;
 import com.cloudtodo.dto.ListDto;
 import com.cloudtodo.dto.StepDto;
 import com.cloudtodo.dto.SyncDtos;
 import com.cloudtodo.dto.TagDto;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.entity.Attachment;
+import com.cloudtodo.entity.FocusSession;
+import com.cloudtodo.entity.FocusStatus;
 import com.cloudtodo.entity.Folder;
+import com.cloudtodo.entity.Habit;
+import com.cloudtodo.entity.HabitCheckin;
 import com.cloudtodo.entity.Priority;
 import com.cloudtodo.entity.RepeatType;
 import com.cloudtodo.entity.Tag;
@@ -17,7 +24,10 @@ import com.cloudtodo.entity.TodoList;
 import com.cloudtodo.entity.TodoTask;
 import com.cloudtodo.entity.User;
 import com.cloudtodo.repository.AttachmentRepository;
+import com.cloudtodo.repository.FocusSessionRepository;
 import com.cloudtodo.repository.FolderRepository;
+import com.cloudtodo.repository.HabitCheckinRepository;
+import com.cloudtodo.repository.HabitRepository;
 import com.cloudtodo.repository.TagRepository;
 import com.cloudtodo.repository.TaskStepRepository;
 import com.cloudtodo.repository.TodoListRepository;
@@ -30,6 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -59,9 +70,13 @@ public class SyncService {
     private final TodoTaskRepository taskRepository;
     private final TaskStepRepository stepRepository;
     private final AttachmentRepository attachmentRepository;
+    private final HabitRepository habitRepository;
+    private final HabitCheckinRepository habitCheckinRepository;
+    private final FocusSessionRepository focusSessionRepository;
     private final AttachmentService attachmentService;
     private final CurrentUserService currentUserService;
     private final TaskMapper mapper;
+    private final FocusHabitMapper focusHabitMapper;
     private final RepeatTaskService repeatTaskService;
     private final FolderService folderService;
     private final TodoListService listService;
@@ -82,6 +97,9 @@ public class SyncService {
         List<TodoTask> tasks = taskRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
         List<TaskStep> steps = stepRepository.findByTaskUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
         List<Attachment> attachments = attachmentRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<Habit> habits = habitRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<HabitCheckin> habitCheckins = habitCheckinRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<FocusSession> focusSessions = focusSessionRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
 
         Map<Long, List<TaskStep>> stepsByTask = new HashMap<>();
         Map<Long, List<Long>> tagIdsByTask = new HashMap<>();
@@ -107,10 +125,14 @@ public class SyncService {
                 tags.stream().map(mapper::toDto).toList(),
                 taskDtos,
                 steps.stream().map(mapper::toDto).toList(),
-                attachments.stream().map(a -> attachmentService.toDto(a, true)).toList());
-        log.info("同步 pull 完成 userId={} lists={} folders={} tags={} tasks={} steps={} attachments={} serverTime={}",
+                attachments.stream().map(a -> attachmentService.toDto(a, true)).toList(),
+                habits.stream().map(focusHabitMapper::toDto).toList(),
+                habitCheckins.stream().map(focusHabitMapper::toDto).toList(),
+                focusSessions.stream().map(focusHabitMapper::toDto).toList());
+        log.info("同步 pull 完成 userId={} lists={} folders={} tags={} tasks={} steps={} attachments={} habits={} checkins={} focusSessions={} serverTime={}",
                 user.getId(), resp.lists().size(), resp.folders().size(), resp.tags().size(),
-                resp.tasks().size(), resp.steps().size(), resp.attachments().size(), resp.serverTime());
+                resp.tasks().size(), resp.steps().size(), resp.attachments().size(), resp.habits().size(),
+                resp.habitCheckins().size(), resp.focusSessions().size(), resp.serverTime());
         return resp;
     }
 
@@ -415,6 +437,181 @@ public class SyncService {
             }
         }
 
+        for (SyncDtos.HabitUpsert u : req.habits()) {
+            if (missingUpdatedAt(u.updatedAt())) {
+                conflicts.add(new SyncDtos.ConflictItem("habit", String.valueOf(u.id()), "updatedAt 不能为空"));
+                continue;
+            }
+            if (u.id() == null || (isBlank(u.name()) && !u.deleted())) {
+                conflicts.add(new SyncDtos.ConflictItem("habit", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            String color = null;
+            if (!u.deleted()) {
+                try {
+                    color = HabitDto.validateColor(u.color());
+                } catch (IllegalArgumentException e) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit", u.id(), e.getMessage()));
+                    continue;
+                }
+            }
+            Optional<Habit> existing = habitRepository.findByExternalId(u.id());
+            if (existing.isPresent()) {
+                Habit habit = existing.get();
+                if (!habit.getUser().getIdInternal().equals(user.getIdInternal())) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit", u.id(), "不属于当前用户"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), habit.getUpdateTime().toInstant(ZoneOffset.UTC))) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                if (u.deleted()) {
+                    habit.setDeleted(true);
+                } else {
+                    habit.setDeleted(false);
+                    habit.setName(u.name().trim());
+                    habit.setIcon(u.icon());
+                    habit.setColor(color);
+                    habit.setArchived(u.archived());
+                }
+                habitRepository.save(habit);
+            } else {
+                habitRepository.save(Habit.builder()
+                        .externalId(u.id()).user(user).name(safeName(u.name()))
+                        .icon(u.icon()).color(color).archived(u.archived()).deleted(u.deleted()).build());
+            }
+        }
+
+        for (SyncDtos.HabitCheckinUpsert u : req.habitCheckins()) {
+            if (missingUpdatedAt(u.updatedAt())) {
+                conflicts.add(new SyncDtos.ConflictItem("habit_checkin", String.valueOf(u.id()), "updatedAt 不能为空"));
+                continue;
+            }
+            if (u.id() == null || u.habitId() == null || u.checkinDate() == null) {
+                conflicts.add(new SyncDtos.ConflictItem("habit_checkin", String.valueOf(u.id()), "参数不完整"));
+                continue;
+            }
+            Optional<Habit> habitRef = habitRepository.findByExternalIdAndUserExternalId(u.habitId(), user.getId());
+            if (habitRef.isEmpty()) {
+                conflicts.add(new SyncDtos.ConflictItem("habit_checkin", u.id(), "习惯不存在或未同步: " + u.habitId()));
+                continue;
+            }
+            Habit habit = habitRef.get();
+            if (Boolean.TRUE.equals(habit.getDeleted()) && !u.deleted()) {
+                conflicts.add(new SyncDtos.ConflictItem("habit_checkin", u.id(), "习惯已删除，不能激活打卡"));
+                continue;
+            }
+            if (u.completed() && Boolean.TRUE.equals(habit.getArchived()) && !u.deleted()) {
+                conflicts.add(new SyncDtos.ConflictItem("habit_checkin", u.id(), "习惯已归档，不能新增打卡"));
+                continue;
+            }
+            Optional<HabitCheckin> existing = habitCheckinRepository.findByExternalId(u.id());
+            if (existing.isEmpty()) {
+                Optional<HabitCheckin> sameDate = habitCheckinRepository.findByHabitExternalIdAndCheckinDate(u.habitId(), u.checkinDate());
+                if (sameDate.isPresent()) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit_checkin", u.id(), "该日期已存在打卡记录: " + u.checkinDate()));
+                    continue;
+                }
+            }
+            if (existing.isPresent()) {
+                HabitCheckin checkin = existing.get();
+                if (!checkin.getUser().getIdInternal().equals(user.getIdInternal())
+                        || !checkin.getHabit().getIdInternal().equals(habit.getIdInternal())) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit_checkin", u.id(), "打卡记录不属于当前用户或习惯"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), checkin.getUpdateTime().toInstant(ZoneOffset.UTC))) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit_checkin", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                checkin.setDeleted(u.deleted());
+                checkin.setCompleted(u.completed());
+                checkin.setCheckedAt(u.completed() ? toUtc(u.checkedAt() == null ? Instant.now() : u.checkedAt()) : null);
+                habitCheckinRepository.save(checkin);
+            } else {
+                habitCheckinRepository.save(HabitCheckin.builder()
+                        .externalId(u.id()).user(user).habit(habit).checkinDate(u.checkinDate())
+                        .completed(u.completed())
+                        .checkedAt(u.completed() ? toUtc(u.checkedAt() == null ? Instant.now() : u.checkedAt()) : null)
+                        .deleted(u.deleted()).build());
+            }
+        }
+
+        for (SyncDtos.FocusSessionUpsert u : req.focusSessions()) {
+            if (missingUpdatedAt(u.updatedAt())) {
+                conflicts.add(new SyncDtos.ConflictItem("focus_session", String.valueOf(u.id()), "updatedAt 不能为空"));
+                continue;
+            }
+            if (u.id() == null) {
+                conflicts.add(new SyncDtos.ConflictItem("focus_session", null, "id 不能为空"));
+                continue;
+            }
+            Optional<FocusSession> existing = focusSessionRepository.findByExternalId(u.id());
+            if (existing.isPresent()) {
+                FocusSession session = existing.get();
+                if (!session.getUser().getIdInternal().equals(user.getIdInternal())) {
+                    conflicts.add(new SyncDtos.ConflictItem("focus_session", u.id(), "不属于当前用户"));
+                    continue;
+                }
+                if (losesLww(u.updatedAt(), session.getUpdateTime().toInstant(ZoneOffset.UTC))) {
+                    conflicts.add(new SyncDtos.ConflictItem("focus_session", u.id(), "服务端版本更新"));
+                    continue;
+                }
+                if (u.deleted()) {
+                    session.setDeleted(true);
+                    focusSessionRepository.save(session);
+                    continue;
+                }
+            }
+            if (u.focusDate() == null || u.startedAt() == null || u.endedAt() == null || isBlank(u.status())) {
+                conflicts.add(new SyncDtos.ConflictItem("focus_session", u.id(), "参数不完整"));
+                continue;
+            }
+            FocusStatus status;
+            try {
+                status = FocusStatus.valueOf(u.status().trim().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                conflicts.add(new SyncDtos.ConflictItem("focus_session", u.id(), "专注状态不正确"));
+                continue;
+            }
+            if (u.plannedDurationSeconds() < 60 || u.plannedDurationSeconds() > 7200
+                    || u.actualDurationSeconds() < 0 || u.actualDurationSeconds() > 86400
+                    || u.endedAt().isBefore(u.startedAt())) {
+                conflicts.add(new SyncDtos.ConflictItem("focus_session", u.id(), "时长或时间区间不合法"));
+                continue;
+            }
+            TodoTask taskRef = null;
+            if (u.taskId() != null && !u.taskId().isBlank()) {
+                Optional<TodoTask> task = taskRepository.findByExternalIdAndUserExternalId(u.taskId(), user.getId());
+                if (task.isEmpty() || Boolean.TRUE.equals(task.get().getDeleted())) {
+                    conflicts.add(new SyncDtos.ConflictItem("focus_session", u.id(), "任务不存在或已删除: " + u.taskId()));
+                    continue;
+                }
+                taskRef = task.get();
+            }
+            String taskTitle = taskRef == null ? "自由专注" : taskRef.getTitle();
+            if (existing.isPresent()) {
+                FocusSession session = existing.get();
+                session.setTask(taskRef);
+                session.setTaskTitle(taskTitle);
+                session.setFocusDate(u.focusDate());
+                session.setStartedAt(toUtc(u.startedAt()));
+                session.setEndedAt(toUtc(u.endedAt()));
+                session.setPlannedDurationSeconds(u.plannedDurationSeconds());
+                session.setActualDurationSeconds(u.actualDurationSeconds());
+                session.setStatus(status);
+                session.setDeleted(false);
+                focusSessionRepository.save(session);
+            } else {
+                focusSessionRepository.save(FocusSession.builder()
+                        .externalId(u.id()).user(user).task(taskRef).taskTitle(taskTitle)
+                        .focusDate(u.focusDate()).startedAt(toUtc(u.startedAt())).endedAt(toUtc(u.endedAt()))
+                        .plannedDurationSeconds(u.plannedDurationSeconds())
+                        .actualDurationSeconds(u.actualDurationSeconds()).status(status).deleted(false).build());
+            }
+        }
+
         for (SyncDtos.ConflictItem c : conflicts) {
             log.warn("同步 push 冲突 userId={} type={} id={} reason={}", user.getId(), c.type(), c.id(), c.reason());
         }
@@ -480,6 +677,10 @@ public class SyncService {
     /** LWW 判定：服务端已存在更新版本时，客户端写入失败。 */
     private boolean losesLww(Instant incomingUpdatedAt, Instant storedUpdatedAt) {
         return incomingUpdatedAt.isBefore(storedUpdatedAt);
+    }
+
+    private static LocalDateTime toUtc(Instant value) {
+        return LocalDateTime.ofInstant(value, ZoneOffset.UTC);
     }
 
     /** 宽松解析重复类型：空白或非法值一律回退 NONE（同步协议容错，不抛异常） */

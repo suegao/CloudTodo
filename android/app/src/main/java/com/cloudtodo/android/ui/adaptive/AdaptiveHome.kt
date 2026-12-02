@@ -24,7 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cloudtodo.android.domain.model.TaskFilter
+import com.cloudtodo.android.ui.AppSection
 import com.cloudtodo.android.ui.MainViewModel
+import com.cloudtodo.android.ui.screens.FocusScreen
+import com.cloudtodo.android.ui.screens.HabitScreen
 import com.cloudtodo.android.ui.screens.TaskDetailPane
 import com.cloudtodo.android.ui.screens.TaskListPane
 import com.cloudtodo.android.ui.screens.SettingsScreen
@@ -53,6 +56,28 @@ fun AdaptiveHome(
     var showSettings by remember { mutableStateOf(false) }
     if (showSettings) {
         SettingsScreen(state = state, viewModel = viewModel, onBack = { showSettings = false }, onLogout = onLogout)
+        return
+    }
+    if (state.section != AppSection.TASKS) {
+        val featureContent: @Composable (Modifier) -> Unit = { paneModifier ->
+            when (state.section) {
+                AppSection.FOCUS -> FocusScreen(viewModel, onBack = { viewModel.setSection(AppSection.TASKS) }, modifier = paneModifier)
+                AppSection.HABITS -> HabitScreen(viewModel, onBack = { viewModel.setSection(AppSection.TASKS) }, modifier = paneModifier)
+                AppSection.TASKS -> Unit
+            }
+        }
+        if (layout.navStyle == NavStyle.Rail) {
+            Row(modifier = modifier.fillMaxSize()) {
+                AdaptiveNavigationRail(
+                    state = state,
+                    viewModel = viewModel,
+                    modifier = Modifier.width(AdaptiveLayoutPolicy.RAIL_WIDTH_DP.dp),
+                )
+                featureContent(Modifier.weight(1f))
+            }
+        } else {
+            featureContent(modifier.fillMaxSize())
+        }
         return
     }
     val selectedId by viewModel.selectedId.collectAsState()
@@ -98,6 +123,10 @@ fun AdaptiveHome(
                     topBarWindowInsets = topBarInsets,
                     showBackButton = false,
                     onCollapse = { viewModel.selectTask(null) },
+                    onStartFocus = { taskId ->
+                        viewModel.startFocus("focus", taskId, false)
+                        viewModel.setSection(AppSection.FOCUS)
+                    },
                 )
             } else {
                 MyDayPane(
@@ -130,6 +159,8 @@ fun AdaptiveHome(
                     },
                     onLogout = onLogout,
                     onOpenSettings = { showSettings = true },
+                    onOpenFocus = { viewModel.setSection(AppSection.FOCUS) },
+                    onOpenHabits = { viewModel.setSection(AppSection.HABITS) },
                 )
                 if (fold.thicknessDp > 0f) {
                     // 折痕本身留白，上下两个面板不跨过折痕
@@ -177,6 +208,8 @@ fun AdaptiveHome(
                     },
                     onLogout = onLogout,
                     onOpenSettings = { showSettings = true },
+                    onOpenFocus = { viewModel.setSection(AppSection.FOCUS) },
+                    onOpenHabits = { viewModel.setSection(AppSection.HABITS) },
                 )
                 if (hingeGapDp > 0f) {
                     // 折痕本身留白，两侧内容不跨过折痕
