@@ -16,7 +16,7 @@ import lombok.experimental.SuperBuilder;
  * 任务步骤（对应微软 To Do 任务详情里的“添加步骤”子清单）。
  */
 @Entity
-@Table(name = "task_steps", indexes = @Index(columnList = "task_id, updated_at"))
+@Table(name = "task_steps", indexes = @Index(name = "idx_TaskStep_idx01", columnList = "task_id, update_time"))
 @Getter
 @Setter
 @NoArgsConstructor(access = lombok.AccessLevel.PROTECTED)
@@ -30,13 +30,15 @@ public class TaskStep extends BaseEntity {
     private TodoTask task;
 
     /** 步骤标题 */
-    @Column(nullable = false)
+    @Column(name = "title", nullable = false, length = 255)
     private String title;
 
     /** 是否已勾选完成 */
-    @Column(nullable = false)
-    private boolean completed;
+    @Column(name = "completed", nullable = false)
+    @lombok.Builder.Default
+    private Boolean completed = false;
 
     /** 手动排序权重 */
+    @Column(name = "sort_order")
     private Double sortOrder;
 }

@@ -20,7 +20,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -33,10 +32,9 @@ import java.util.List;
  */
 @Entity
 @Table(name = "todo_tasks", indexes = {
-        @Index(columnList = "user_id, updated_at"),
-        @Index(columnList = "user_id, completed"),
-        @Index(columnList = "user_id, important"),
-        @Index(columnList = "user_id, priority")
+        @Index(name = "idx_TodoTask_idx01", columnList = "user_id, update_time"),
+        @Index(name = "idx_TodoTask_idx02", columnList = "user_id, completed"),
+        @Index(name = "idx_TodoTask_idx03", columnList = "user_id, priority")
 }, uniqueConstraints = {
         @UniqueConstraint(name = "uk_todo_tasks_repeat_source_id", columnNames = "repeat_source_id")
 })
@@ -60,39 +58,44 @@ public class TodoTask extends BaseEntity {
     /**
      * 任务关联的标签 id 列表（跨清单的用户级标签，一个任务可挂多个）。
      *
-     * <p>用元素集合存成 {@code todo_task_tags(task_id, tag_id)} 关联表，
+     * <p>用元素集合存成 {@code todo_task_tag_rel(task_id, tag_id)} 关联表，
      * 标签本身没有自身属性，引用随任务的 updatedAt 一起参与同步的 LWW 判定；
      * 标签被软删除时引用保留，读取时按标签的 deleted 标记过滤。
      */
     @ElementCollection(fetch = FetchType.LAZY)
-    @CollectionTable(name = "todo_task_tags", joinColumns = @JoinColumn(name = "task_id"))
-    @Column(name = "tag_id", length = 36)
+    @CollectionTable(name = "todo_task_tag_rel", joinColumns = @JoinColumn(name = "task_id"))
+    @Column(name = "tag_id")
     @Builder.Default
-    private List<String> tagIds = new ArrayList<>();
+    private List<Long> tagIds = new ArrayList<>();
 
     /** 任务标题 */
-    @Column(nullable = false)
+    @Column(name = "title", nullable = false, length = 255)
     private String title;
 
     /** 备注（富文本纯文本，最长 4000 字符），可空 */
-    @Column(length = 4000)
+    @Column(length = 4000, name = "notes")
     private String notes;
 
     /** 截止日期（本地日期） */
+    @Column(name = "due_date")
     private LocalDate dueDate;
 
     /** 任务开始时间（当天的时刻，可空 = 全天任务；与 dueEndTime 构成时间区间） */
+    @Column(name = "due_time")
     private LocalTime dueTime;
 
     /** 任务结束时间（可空 = 无时长，仅起始时刻） */
+    @Column(name = "due_end_time")
     private LocalTime dueEndTime;
 
     /** 提醒时间（本地日期时间） */
+    @Column(name = "reminder_at")
     private LocalDateTime reminderAt;
 
     /** 重要（星标），由 priority=HIGH 派生并保持兼容 */
-    @Column(nullable = false)
-    private boolean important;
+    @Column(name = "important", nullable = false)
+    @lombok.Builder.Default
+    private Boolean important = false;
 
     /** 任务优先级（字符串存储） */
     @Enumerated(EnumType.STRING)
@@ -101,52 +104,61 @@ public class TodoTask extends BaseEntity {
     private Priority priority = Priority.NONE;
 
     /** 加入“我的一天”的日期；为 null 表示不在我的一天中 */
+    @Column(name = "my_day_date")
     private LocalDate myDayDate;
 
     /** 是否已完成 */
-    @Column(nullable = false)
-    private boolean completed;
+    @Column(name = "completed", nullable = false)
+    @lombok.Builder.Default
+    private Boolean completed = false;
 
-    /** 完成时间（Unix 时间戳，秒）；未完成为 null */
-    private Instant completedAt;
+    /** 完成时间（服务端时间）；未完成为 null */
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
 
     /** 重复规则类型 */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16)
-    private RepeatType repeatType;
+    @Column(nullable = false, length = 16, name = "repeat_type")
+    @lombok.Builder.Default
+    private RepeatType repeatType = RepeatType.NONE;
 
     /** 重复间隔，如每 N 天/周/月/年 */
-    @Column(nullable = false)
+    @Column(name = "repeat_interval", nullable = false)
     private int repeatInterval;
 
     /** 自定义重复星期（逗号分隔 ISO 星期 1=周一 ... 7=周日），空表示按旧周期规则 */
-    @Column(length = 32)
+    @Column(length = 32, name = "repeat_weekdays")
     private String repeatWeekdays;
 
     /** 每月指定日（1-31），空表示沿用截止日期所在日 */
+    @Column(name = "repeat_day_of_month")
     private Integer repeatDayOfMonth;
 
     /** 重复结束日期（含当天），空表示不限制 */
+    @Column(name = "repeat_until")
     private LocalDate repeatUntil;
 
     /** 重复总出现次数（含当前这一次），空表示不限制 */
+    @Column(name = "repeat_count")
     private Integer repeatCount;
 
     /** 当前第几次出现，从 1 开始 */
-    @Column(nullable = false, columnDefinition = "integer default 1 not null")
+    @Column(nullable = false)
     @Builder.Default
     private int repeatOccurrence = 1;
 
     /** 生成当前任务的来源任务 id；同一来源最多生成一次，用于完成幂等 */
-    @Column(length = 36)
-    private String repeatSourceId;
+    @Column(length = 36, name = "repeat_source_id")
+    private Long repeatSourceId;
 
     /** 手动排序权重 */
+    @Column(name = "sort_order")
     private Double sortOrder;
 
     /** 已彻底清除标记：回收站「彻底删除」后置位，数据保留但不再出现在回收站、不可恢复 */
-    @Column(nullable = false)
-    private boolean purged;
+    @Column(name = "purged", nullable = false)
+    @lombok.Builder.Default
+    private Boolean purged = false;
 
     @PrePersist
     void prePersistDefaults() {

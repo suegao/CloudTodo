@@ -20,8 +20,8 @@ import lombok.experimental.SuperBuilder;
  */
 @Entity
 @Table(name = "attachments", indexes = {
-        @Index(columnList = "task_id, deleted"),
-        @Index(columnList = "user_id, updated_at")
+        @Index(name = "idx_Attachment_idx01", columnList = "task_id, del"),
+        @Index(name = "idx_Attachment_idx02", columnList = "user_id, update_time")
 })
 @Getter
 @Setter
@@ -41,21 +41,23 @@ public class Attachment extends BaseEntity {
     private User user;
 
     /** 原始文件名 */
-    @Column(nullable = false)
+    @Column(name = "original_name", nullable = false)
     private String originalName;
 
     /** MIME 类型（如 image/png），未知时为 application/octet-stream */
+    @Column(name = "content_type")
     private String contentType;
 
     /** 文件大小（字节） */
-    private long size;
+    @Column(name = "size", nullable = false)
+    private Long size;
 
     /** 存储类型: LOCAL / MINIO */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16)
+    @Column(nullable = false, length = 16, name = "storage_type")
     private StorageType storageType;
 
     /** 存储键（本地为相对路径，MinIO 为对象名） */
-    @Column(nullable = false)
+    @Column(name = "storage_key", nullable = false)
     private String storageKey;
 }

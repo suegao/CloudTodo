@@ -17,6 +17,32 @@ data class AuthRequest(
     val displayName: String? = null,
 )
 
+/** GET /api/auth/crypto-key：服务端下发的 RSA-OAEP-256 公钥。 */
+@Serializable
+data class CryptoKeyDto(
+    val keyId: String,
+    val algorithm: String,
+    val publicKey: String,
+    val publicKeyFingerprint: String,
+    val issuedAt: String,
+    val expiresAt: String,
+)
+
+/** 登录/注册加密信封；AAD 严格按 keyId、requestId、timestamp、path 顺序构造。 */
+@Serializable
+data class EncryptedAuthRequest(
+    val version: Int = 1,
+    val keyId: String,
+    val algorithm: String = "AES-256-GCM+RSA-OAEP-256",
+    val requestId: String,
+    val timestamp: String,
+    val path: String,
+    val iv: String,
+    val encryptedKey: String,
+    val ciphertext: String,
+    val authTag: String,
+)
+
 @Serializable
 data class UserDto(
     val id: String = "",

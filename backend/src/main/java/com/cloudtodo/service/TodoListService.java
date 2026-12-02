@@ -15,6 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 /**
  * 任务清单服务（增删改查、分组/颜色/图标，按当前登录用户隔离）。
@@ -29,14 +32,16 @@ public class TodoListService {
     private final TodoTaskRepository taskRepository;
     private final CurrentUserService currentUserService;
 
+    private static Instant toInstant(LocalDateTime v) { return v == null ? null : v.toInstant(ZoneOffset.UTC); }
+
     /** 当前用户的清单列表（最近更新在前） */
     @Transactional(readOnly = true)
     public List<ListDto> listForCurrentUser() {
         User user = currentUserService.get();
-        List<ListDto> result = listRepository.findByUserIdAndDeletedFalseOrderByUpdatedAtDesc(user.getId())
+        List<ListDto> result = listRepository.findByUserExternalIdAndDeletedFalseOrderByUpdateTimeDesc(user.getId())
                 .stream()
-                .map(l -> new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted(),
-                        l.getFolderId(), l.getColor(), l.getIcon()))
+                .map(l -> new ListDto(l.getId(), l.getName(), toInstant(l.getCreateTime()), toInstant(l.getUpdateTime()), l.getDeleted(),
+                        l.getFolder() == null ? null : l.getFolder().getExternalId(), l.getColor(), l.getIcon()))
                 .toList();
         log.info("查询清单列表 userId={} 返回 {} 条", user.getId(), result.size());
         return result;
@@ -52,7 +57,7 @@ public class TodoListService {
         TodoList list = TodoList.builder()
                 .user(user)
                 .name(req.name().trim())
-                .folderId(req.folderId())
+                .folder(folderRepository.findByExternalIdAndUserExternalId(req.folderId(), user.getId()).orElse(null))
                 .color(color)
                 .icon(req.icon())
                 .deleted(false)
@@ -70,7 +75,7 @@ public class TodoListService {
         log.info("更新清单 userId={} listId={} name={}", user.getId(), id, req.name());
         TodoList list = getOwned(id);
         list.setName(req.name().trim());
-        list.setFolderId(req.folderId());
+        list.setFolder(req.folderId() == null ? null : folderRepository.findByExternalIdAndUserExternalId(req.folderId(), user.getId()).orElse(null));
         list.setColor(ListDto.validateColor(req.color()));
         list.setIcon(req.icon());
         ListDto dto = toDto(listRepository.save(list));
@@ -90,7 +95,7 @@ public class TodoListService {
     public void delete(TodoList list) {
         list.setDeleted(true);
         listRepository.save(list);
-        List<TodoTask> tasks = taskRepository.findByUserIdAndListId(list.getUser().getId(), list.getId());
+        List<TodoTask> tasks = taskRepository.findByUserExternalIdAndListExternalId(list.getUser().getId(), list.getId());
         for (TodoTask task : tasks) {
             task.setList(null);
         }
@@ -101,7 +106,7 @@ public class TodoListService {
     /** 按用户查找清单，不存在抛 404 */
     private TodoList getOwned(String id) {
         User user = currentUserService.get();
-        return listRepository.findByIdAndUserId(id, user.getId())
+        return listRepository.findByExternalIdAndUserExternalId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("清单不存在: " + id));
     }
 
@@ -110,14 +115,14 @@ public class TodoListService {
         if (folderId == null || folderId.isBlank()) {
             return;
         }
-        if (folderRepository.findByIdAndUserId(folderId, userId).isEmpty()) {
+        if (folderRepository.findByExternalIdAndUserExternalId(folderId, userId).isEmpty()) {
             throw new NotFoundException("分组不存在: " + folderId);
         }
     }
 
     /** 实体转 DTO */
     private ListDto toDto(TodoList l) {
-        return new ListDto(l.getId(), l.getName(), l.getCreatedAt(), l.getUpdatedAt(), l.isDeleted(),
-                l.getFolderId(), l.getColor(), l.getIcon());
+        return new ListDto(l.getId(), l.getName(), toInstant(l.getCreateTime()), toInstant(l.getUpdateTime()), l.getDeleted(),
+                l.getFolder() == null ? null : l.getFolder().getExternalId(), l.getColor(), l.getIcon());
     }
 }

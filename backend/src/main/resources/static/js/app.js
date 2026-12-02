@@ -3207,6 +3207,81 @@ if (window.matchMedia) {
 }
 
 /* ---------------- 认证 ---------------- */
+function bytesToBase64(bytes) {
+  let binary = '';
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+}
+
+function pemToBytes(pem) {
+  const body = pem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, '');
+  return base64ToBytes(body);
+}
+
+async function sha256Fingerprint(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return 'SHA-256:' + Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function getAuthCryptoKey() {
+  const resp = await fetch('/api/auth/crypto-key', { cache: 'no-store' });
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error('获取登录加密公钥失败');
+  const key = await resp.json();
+  const fingerprint = await sha256Fingerprint(pemToBytes(key.publicKey));
+  if (fingerprint !== key.publicKeyFingerprint) throw new Error('登录加密公钥指纹校验失败');
+  // 首次信任并固定指纹，防止后续公钥被替换；HTTPS 上线后应由构建配置固定指纹。
+  const trustedKey = 'ct_auth_key_fingerprint';
+  const previous = localStorage.getItem(trustedKey);
+  if (previous && previous !== fingerprint) throw new Error('登录加密公钥已变化，请重新部署客户端');
+  localStorage.setItem(trustedKey, fingerprint);
+  key.fingerprint = fingerprint;
+  return key;
+}
+
+async function encryptAuthPayload(path, payload, key) {
+  const requestId = crypto.randomUUID();
+  const timestamp = new Date().toISOString();
+  const aad = JSON.stringify({ keyId: key.keyId, requestId, timestamp, path });
+  const aesKey = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const algorithmKey = await crypto.subtle.importKey('raw', aesKey, 'AES-GCM', false, ['encrypt']);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(aad), tagLength: 128 },
+    algorithmKey,
+    new TextEncoder().encode(JSON.stringify(payload))
+  );
+  const rsaKey = await crypto.subtle.importKey(
+    'spki', pemToBytes(key.publicKey),
+    { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']
+  );
+  const encryptedKey = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsaKey, aesKey);
+  const ciphertext = encrypted.slice(0, -16);
+  const authTag = encrypted.slice(-16);
+  return {
+    version: 1,
+    keyId: key.keyId,
+    algorithm: 'AES-256-GCM+RSA-OAEP-256',
+    requestId,
+    timestamp,
+    path,
+    iv: bytesToBase64(iv),
+    encryptedKey: bytesToBase64(new Uint8Array(encryptedKey)),
+    ciphertext: bytesToBase64(new Uint8Array(ciphertext)),
+    authTag: bytesToBase64(new Uint8Array(authTag))
+  };
+}
+
+async function submitAuthPayload(path, payload) {
+  const key = await getAuthCryptoKey();
+  return key ? encryptAuthPayload(path, payload, key) : payload;
+}
+
 function setAuthMode(mode) {
   authMode = mode;
   els.tabLogin.classList.toggle('active', mode === 'login');
@@ -3223,12 +3298,13 @@ async function submitAuth(e) {
   const password = els.inputPassword.value;
   try {
     let data;
-    if (authMode === 'register') {
-      const displayName = els.inputDisplayname.value.trim() || email.split('@')[0];
-      data = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName }) });
-    } else {
-      data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
-    }
+    const payload = authMode === 'register'
+      ? { email, password, displayName: els.inputDisplayname.value.trim() || email.split('@')[0] }
+      : { email, password };
+    const path = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+    const body = await submitAuthPayload(path, payload);
+    els.inputPassword.value = '';
+    data = await api(path, { method: 'POST', body: JSON.stringify(body) });
     state.token = data.token;
     localStorage.setItem('ct_token', data.token);
     state.user = data.user;

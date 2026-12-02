@@ -22,7 +22,7 @@ import lombok.experimental.SuperBuilder;
  * <p>删除标签为软删除：任务上保留 tagIds 引用，读取时按 deleted 标记过滤。
  */
 @Entity
-@Table(name = "tags", indexes = @Index(columnList = "user_id, updated_at"))
+@Table(name = "tags", indexes = @Index(name = "idx_Tag_idx01", columnList = "user_id, update_time"))
 @Getter
 @Setter
 @NoArgsConstructor(access = lombok.AccessLevel.PROTECTED)
@@ -36,6 +36,6 @@ public class Tag extends BaseEntity {
     private User user;
 
     /** 标签名称（同一用户下唯一，最长 64 字符） */
-    @Column(nullable = false, length = 64)
+    @Column(nullable = false, length = 64, name = "name")
     private String name;
 }

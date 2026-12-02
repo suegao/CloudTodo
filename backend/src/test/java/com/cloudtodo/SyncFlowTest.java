@@ -34,6 +34,8 @@ class SyncFlowTest extends ApiTestBase {
     private TodoTaskRepository taskRepository;
     @Autowired
     private com.cloudtodo.repository.UserRepository userRepository;
+    @Autowired
+    private com.cloudtodo.repository.TagRepository tagRepository;
 
     private String auth() throws Exception {
         return "Bearer " + registerAndLogin();
@@ -223,7 +225,7 @@ class SyncFlowTest extends ApiTestBase {
 
         // push upsert 的新实体：createdBy/updatedBy = 当前登录用户 ID，而非 SYSTEM
         String userId = userRepository.findByEmail(email).orElseThrow().getId();
-        TodoTask task = taskRepository.findById(taskId).orElseThrow();
+        TodoTask task = taskRepository.findByExternalId(taskId).orElseThrow();
         assertEquals(userId, task.getCreatedBy());
         assertEquals(userId, task.getUpdatedBy());
         assertFalse(task.getCreatedBy().equals(BaseEntity.SYSTEM));
@@ -237,8 +239,8 @@ class SyncFlowTest extends ApiTestBase {
         mockMvc.perform(delete("/api/tasks/" + taskId + "/permanent").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
         // 记录保留（软删除 + 清除标记），仅不再出现在回收站
-        TodoTask purged = taskRepository.findById(taskId).orElseThrow();
-        assertTrue(purged.isDeleted() && purged.isPurged());
+        TodoTask purged = taskRepository.findByExternalId(taskId).orElseThrow();
+        assertTrue(purged.getDeleted() && purged.getPurged());
 
         // 客户端带着更晚时间戳上报未删除版本 → 冲突，不复活
         String resp = push("Bearer " + token, Map.of(
@@ -246,8 +248,8 @@ class SyncFlowTest extends ApiTestBase {
                 "tasks", List.of(taskUpsert(taskId, null, "复活标题", false, Instant.now().plusSeconds(60))),
                 "steps", List.of()));
         assertTrue(resp.contains("任务已彻底删除"), "应返回已清除冲突: " + resp);
-        TodoTask after = taskRepository.findById(taskId).orElseThrow();
-        assertTrue(after.isDeleted() && after.isPurged());
+        TodoTask after = taskRepository.findByExternalId(taskId).orElseThrow();
+        assertTrue(after.getDeleted() && after.getPurged());
     }
 
     @Test
@@ -273,7 +275,7 @@ class SyncFlowTest extends ApiTestBase {
                 .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].tagIds[0]").value(tagId));
 
         // 任务确实落库了标签引用
-        assertTrue(taskRepository.findTagIdsByTaskId(taskId).contains(tagId));
+        assertTrue(taskRepository.findTagIdsByTaskId(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal()).contains(tagRepository.findByExternalId(tagId).orElseThrow().getIdInternal()));
     }
 
     @Test
@@ -292,7 +294,7 @@ class SyncFlowTest extends ApiTestBase {
                 "steps", List.of()));
 
         assertTrue(resp.contains("标签不存在或未同步"), "应返回标签未同步冲突: " + resp);
-        assertTrue(taskRepository.findById(taskId).isEmpty(), "任务不应被创建");
+        assertTrue(taskRepository.findByExternalId(taskId).isEmpty(), "任务不应被创建");
     }
 
     @Test
@@ -322,7 +324,7 @@ class SyncFlowTest extends ApiTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tags[?(@.id == '" + tagId + "')].deleted").value(true))
                 .andExpect(jsonPath("$.tasks[?(@.id == '" + taskId + "')].tagIds[0]").value(tagId));
-        assertTrue(taskRepository.findTagIdsByTaskId(taskId).contains(tagId));
+        assertTrue(taskRepository.findTagIdsByTaskId(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal()).contains(tagRepository.findByExternalId(tagId).orElseThrow().getIdInternal()));
     }
 
     @Test

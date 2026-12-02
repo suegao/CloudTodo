@@ -117,10 +117,10 @@ class P0P1FlowTest extends ApiTestBase {
                 .andExpect(status().isNotFound());
 
         // 全局软删除约定：彻底清除后记录仍保留（deleted=true + purged=true），步骤记录同样保留
-        TodoTask task = taskRepository.findById(taskId).orElseThrow();
-        assertTrue(task.isDeleted() && task.isPurged(), "任务应标记为已软删除且已彻底清除");
-        assertTrue(stepRepository.findByTaskId(taskId).stream()
-                        .allMatch(s -> s.isDeleted() && !s.getTitle().isEmpty()),
+        TodoTask task = taskRepository.findByExternalId(taskId).orElseThrow();
+        assertTrue(task.getDeleted() && task.getPurged(), "任务应标记为已软删除且已彻底清除");
+        assertTrue(stepRepository.findByTaskId(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal()).stream()
+                        .allMatch(s -> s.getDeleted() && !s.getTitle().isEmpty()),
                 "步骤记录应保留且标记软删除");
     }
 

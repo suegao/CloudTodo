@@ -181,7 +181,7 @@ claude mcp add --transport http cloudtodo http://localhost:8087/mcp \
 ## 测试
 
 ```bash
-# 后端：151 个测试（单元 + MockMvc 集成）
+# 后端：158 个测试（单元 + MockMvc 集成）
 cd backend && mvn test
 
 # Android：58 个 JVM 单元测试（日期/重复规则/DTO 映射/同步策略/布局等）
@@ -190,9 +190,11 @@ cd android && ./gradlew testDebugUnitTest
 
 ## 设计说明
 
-- **客户端生成 UUID 主键**：离线创建的数据带上本地 id，联网后按 id upsert，避免 id 冲突。
+- **双 ID**：内部 `id` 为 BIGINT 雪花主键，`external_id` 为唯一 UUID；客户端仍生成 UUID，REST/sync 协议不变，数据库关联使用内部 BIGINT。
+- **物理规范列**：`del/status/create_by/create_by_name/create_time/update_by/update_by_name/update_time/tenant_id`；软删除映射 `del`。Flyway 管理 H2/MySQL 新库，运行 `ddl-auto: validate`，测试 `create-drop`；多实例须配置不同 `SNOWFLAKE_MACHINE_ID`（0-1023）。
 - **软删除 + updatedAt 水位线**：所有表带 `deleted` 标记，删除只打标记、同步时传播到其他设备；增量拉取以服务端返回的 `serverTime` 为水位线。任务「彻底清除」仅追加 purged 标记（记录保留、不可恢复）。
 - **审计字段**：所有表由服务端自动填充 `createdBy/createdAt/updatedBy/updatedAt`（JPA Auditing），创建人/修改人取当前登录用户 ID，系统写库默认 `SYSTEM`；字段仅落库、不在响应中返回。
 - **LWW 冲突处理**：push 时服务端版本更新则拒绝该条并返回 conflicts，客户端随后拉取服务端版本覆盖本地。
 - **重复任务**：仅在服务端完成时生成下一次任务，避免多端重复生成。
 - **安全**：JWT（HS256，默认 30 天）+ BCrypt；另有 MCP 专用 API Key（仅存哈希、可吊销）；接口按用户隔离数据。
+- **认证请求加密**：`app.auth-crypto.enabled=true` 后，登录/注册仅接受 RSA-OAEP-SHA256 + AES-256-GCM 信封，绑定 `keyId/requestId/timestamp/path`，单机内存防重放 120 秒，登录带 IP+邮箱限流与失败递增延迟；默认关闭以兼容既有明文客户端。客户端通过 `/api/auth/crypto-key` 获取公钥和 SHA-256 指纹并采用 TOFU 缓存，首次信任须核对可信渠道指纹。完整协议和配置见 [docs/API.md](docs/API.md#认证请求加密可选)。

@@ -5,6 +5,7 @@ import com.cloudtodo.android.data.local.db.AppDatabase
 import com.cloudtodo.android.data.prefs.SettingsStore
 import com.cloudtodo.android.data.remote.ApiService
 import com.cloudtodo.android.data.remote.AuthInterceptor
+import com.cloudtodo.android.data.remote.AuthCryptoClient
 import com.cloudtodo.android.data.repository.TodoRepository
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,11 @@ import java.util.concurrent.TimeUnit
  * 修改服务器地址后调用 rebuildApi() 生效。
  */
 object ServiceLocator {
+
+    internal val networkJson = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
     lateinit var application: Application
         private set
@@ -49,9 +55,12 @@ object ServiceLocator {
             apiInstance ?: buildApi().also { apiInstance = it }
         }
 
+    /** 每次取当前 API 实例，避免切换服务器后仍使用旧地址获取公钥。 */
+    fun authCryptoClient(): AuthCryptoClient = AuthCryptoClient(api, networkJson)
+
     val repository: TodoRepository by lazy {
         // 传 provider 而非实例：rebuildApi() 后仓库始终取当前 ApiService
-        TodoRepository({ api }, database, settings, application)
+        TodoRepository({ api }, { authCryptoClient() }, database, settings, application)
     }
 
     fun init(app: Application) {
@@ -90,10 +99,6 @@ object ServiceLocator {
     }
 
     private fun buildApi(): ApiService {
-        val json = Json {
-            ignoreUnknownKeys = true
-            coerceInputValues = true
-        }
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
         }
@@ -108,7 +113,7 @@ object ServiceLocator {
         return Retrofit.Builder()
             .baseUrl(currentBaseUrl)
             .client(client)
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(networkJson.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(ApiService::class.java)
     }

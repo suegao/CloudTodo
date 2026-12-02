@@ -4,6 +4,8 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
+  flyway:
+    enabled: false
   jpa:
     hibernate:
       ddl-auto: create-drop
@@ -12,6 +14,10 @@ spring:
       enabled: false
 
 app:
+  auth-crypto:
+    enabled: false
+    rate-limit-enabled: false
+
   jwt:
     secret: test-secret-key-for-unit-tests-only-0123456789abcdef
     expire-hours: 24

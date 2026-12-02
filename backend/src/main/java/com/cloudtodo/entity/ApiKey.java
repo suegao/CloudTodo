@@ -13,7 +13,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
+
 
 /**
  * MCP 专用 API Key。明文仅在创建时返回一次，库里只存 SHA-256 哈希
@@ -22,8 +23,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "api_keys", indexes = {
-        @Index(columnList = "key_hash", unique = true),
-        @Index(columnList = "user_id")
+        @Index(name = "ux_idx_ApiKey_idx01", columnList = "key_hash", unique = true),
+        @Index(name = "idx_ApiKey_idx02", columnList = "user_id")
 })
 @Getter
 @Setter
@@ -38,17 +39,18 @@ public class ApiKey extends BaseEntity {
     private User user;
 
     /** 名称（如 Claude Code），便于辨认用途 */
-    @Column(nullable = false, length = 128)
+    @Column(nullable = false, length = 128, name = "name")
     private String name;
 
     /** SHA-256 哈希（hex），认证按此索引查询 */
-    @Column(nullable = false, length = 64)
+    @Column(nullable = false, length = 64, name = "key_hash")
     private String keyHash;
 
     /** 明文前缀，仅用于界面展示辨认 */
-    @Column(nullable = false, length = 16)
+    @Column(nullable = false, length = 16, name = "key_prefix")
     private String keyPrefix;
 
     /** 最近一次成功认证时间（节流更新，避免每请求写库） */
-    private Instant lastUsedAt;
+    @Column(name = "last_used_at")
+    private LocalDateTime lastUsedAt;
 }

@@ -1,5 +1,9 @@
 package com.cloudtodo.service;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+
 import com.cloudtodo.dto.AttachmentDto;
 import com.cloudtodo.entity.Attachment;
 import com.cloudtodo.entity.TodoTask;
@@ -31,6 +35,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AttachmentService {
+    private static Instant toInstant(LocalDateTime v) { return v == null ? null : v.toInstant(ZoneOffset.UTC); }
 
     private final AttachmentRepository attachmentRepository;
     private final TodoTaskRepository taskRepository;
@@ -43,9 +48,9 @@ public class AttachmentService {
         User user = currentUserService.get();
         log.info("上传附件 userId={} taskId={} fileName={} size={}", user.getId(), taskId,
                 file == null ? null : file.getOriginalFilename(), file == null ? 0 : file.getSize());
-        TodoTask task = taskRepository.findByIdAndUserId(taskId, user.getId())
+        TodoTask task = taskRepository.findByExternalIdAndUserExternalId(taskId, user.getId())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + taskId));
-        if (task.isPurged()) {
+        if (task.getPurged()) {
             throw new NotFoundException("任务已彻底删除，不能上传附件: " + taskId);
         }
         if (file == null || file.isEmpty()) {
@@ -79,9 +84,9 @@ public class AttachmentService {
     @Transactional(readOnly = true)
     public List<AttachmentDto> listForTask(String taskId) {
         User user = currentUserService.get();
-        taskRepository.findByIdAndUserId(taskId, user.getId())
+        TodoTask task = taskRepository.findByExternalIdAndUserExternalId(taskId, user.getId())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + taskId));
-        List<AttachmentDto> result = attachmentRepository.findByTaskIdAndDeletedFalseOrderByCreatedAtAsc(taskId).stream()
+        List<AttachmentDto> result = attachmentRepository.findByTaskIdAndDeletedFalseOrderByCreateTimeAsc(task.getIdInternal()).stream()
                 .map(a -> toDto(a, true))
                 .toList();
         log.info("查询任务附件 userId={} taskId={} 返回 {} 条", user.getId(), taskId, result.size());
@@ -92,8 +97,8 @@ public class AttachmentService {
     @Transactional(readOnly = true)
     public Attachment getForDownload(String id) {
         User user = currentUserService.get();
-        return attachmentRepository.findByIdAndTaskUserId(id, user.getId())
-                .filter(a -> !a.isDeleted())
+        return attachmentRepository.findByExternalIdAndTaskUserExternalId(id, user.getId())
+                .filter(a -> !a.getDeleted())
                 .orElseThrow(() -> new NotFoundException("附件不存在: " + id));
     }
 
@@ -102,7 +107,7 @@ public class AttachmentService {
     public void delete(String id) throws IOException {
         User user = currentUserService.get();
         log.info("删除附件 userId={} attachmentId={}", user.getId(), id);
-        Attachment attachment = attachmentRepository.findByIdAndTaskUserId(id, user.getId())
+        Attachment attachment = attachmentRepository.findByExternalIdAndTaskUserExternalId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("附件不存在: " + id));
         attachment.setDeleted(true);
         attachmentRepository.save(attachment);
@@ -121,7 +126,7 @@ public class AttachmentService {
 
     /** 彻底清除任务的附件：记录软删除保留（不可再下载），物理文件删除以回收存储 */
     @Transactional
-    public void purgeForTask(String taskId) {
+    public void purgeForTask(Long taskId) {
         List<Attachment> list = attachmentRepository.findByTaskId(taskId);
         for (Attachment a : list) {
             a.setDeleted(true);
@@ -149,8 +154,8 @@ public class AttachmentService {
     /** 实体转 DTO；withUrl 控制是否生成 MinIO 预签名下载地址 */
     public AttachmentDto toDto(Attachment a, boolean withUrl) {
         return new AttachmentDto(a.getId(), a.getTask().getId(), a.getOriginalName(),
-                a.getContentType(), a.getSize(), a.getStorageType(), a.getCreatedAt(),
-                withUrl ? downloadUrlFor(a) : null, a.isDeleted());
+                a.getContentType(), a.getSize(), a.getStorageType(), toInstant(a.getCreateTime()),
+                withUrl ? downloadUrlFor(a) : null, a.getDeleted());
     }
 
     /** 生成存储键：yyyy/MM/<uuid>.<ext> */

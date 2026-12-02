@@ -222,6 +222,7 @@ class TaskFlowTest extends ApiTestBase {
     void searchByKeyword() throws Exception {
         createTask(token, Map.of("title", "买牛奶和面包"));
         createTask(token, Map.of("title", "写代码"));
+
         mockMvc.perform(get("/api/tasks?q=牛奶").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))

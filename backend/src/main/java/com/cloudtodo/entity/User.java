@@ -15,7 +15,7 @@ import lombok.experimental.SuperBuilder;
  * 注册建号无认证上下文，审计字段默认填充 SYSTEM。
  */
 @Entity
-@Table(name = "users", indexes = @Index(columnList = "email", unique = true))
+@Table(name = "users", indexes = @Index(name = "ux_idx_User_idx01", columnList = "email", unique = true))
 @Getter
 @Setter
 @NoArgsConstructor(access = lombok.AccessLevel.PROTECTED)
@@ -24,13 +24,14 @@ import lombok.experimental.SuperBuilder;
 public class User extends BaseEntity {
 
     /** 登录邮箱（唯一） */
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false, unique = true, name = "email", length = 255)
     private String email;
 
     /** BCrypt 密码哈希，明文不落库 */
-    @Column(nullable = false)
+    @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
     /** 显示昵称，可空（为空时前端取邮箱前缀展示） */
+    @Column(name = "display_name", length = 255)
     private String displayName;
 }

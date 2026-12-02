@@ -1,5 +1,9 @@
 package com.cloudtodo.service;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+
 import com.cloudtodo.dto.FolderDto;
 import com.cloudtodo.entity.Folder;
 import com.cloudtodo.entity.TodoList;
@@ -23,6 +27,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class FolderService {
+    private static Instant toInstant(LocalDateTime v) { return v == null ? null : v.toInstant(ZoneOffset.UTC); }
 
     private final FolderRepository folderRepository;
     private final TodoListRepository listRepository;
@@ -32,7 +37,7 @@ public class FolderService {
     @Transactional(readOnly = true)
     public List<FolderDto> listForCurrentUser() {
         User user = currentUserService.get();
-        List<FolderDto> result = folderRepository.findByUserIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(user.getId())
+        List<FolderDto> result = folderRepository.findByUserExternalIdAndDeletedFalseOrderBySortOrderAscCreateTimeAsc(user.getId())
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -83,9 +88,9 @@ public class FolderService {
     public void delete(Folder folder) {
         folder.setDeleted(true);
         folderRepository.save(folder);
-        List<TodoList> lists = listRepository.findByUserIdAndFolderId(folder.getUser().getId(), folder.getId());
+        List<TodoList> lists = listRepository.findByUserExternalIdAndFolderExternalId(folder.getUser().getId(), folder.getId());
         for (TodoList list : lists) {
-            list.setFolderId(null);
+            list.setFolder(null);
         }
         listRepository.saveAll(lists);
         log.info("删除分组完成 folderId={} name={} 解除清单引用 {} 条",
@@ -95,13 +100,13 @@ public class FolderService {
     /** 按用户查找分组，不存在抛 404 */
     private Folder getOwned(String id) {
         User user = currentUserService.get();
-        return folderRepository.findByIdAndUserId(id, user.getId())
+        return folderRepository.findByExternalIdAndUserExternalId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("分组不存在: " + id));
     }
 
     /** 实体转 DTO */
     private FolderDto toDto(Folder f) {
-        return new FolderDto(f.getId(), f.getName(), f.getSortOrder(), f.isDeleted(),
-                f.getCreatedAt(), f.getUpdatedAt());
+        return new FolderDto(f.getId(), f.getName(), f.getSortOrder(), f.getDeleted(),
+                toInstant(f.getCreateTime()), toInstant(f.getUpdateTime()));
     }
 }

@@ -8,7 +8,9 @@ import java.util.Optional;
 /**
  * 用户账号数据访问接口。
  */
-public interface UserRepository extends JpaRepository<User, String> {
+public interface UserRepository extends JpaRepository<User, Long> {
+
+    Optional<User> findByExternalId(String externalId);
 
     /** 按登录邮箱查找用户（登录用） */
     Optional<User> findByEmail(String email);

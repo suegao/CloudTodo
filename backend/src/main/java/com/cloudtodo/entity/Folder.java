@@ -16,7 +16,7 @@ import lombok.experimental.SuperBuilder;
  * 清单分组（文件夹）。清单可归入分组，删除分组后清单变为未分组。
  */
 @Entity
-@Table(name = "todo_folders", indexes = @Index(columnList = "user_id, updated_at"))
+@Table(name = "todo_folders", indexes = @Index(name = "idx_Folder_idx01", columnList = "user_id, update_time"))
 @Getter
 @Setter
 @NoArgsConstructor(access = lombok.AccessLevel.PROTECTED)
@@ -30,9 +30,10 @@ public class Folder extends BaseEntity {
     private User user;
 
     /** 分组名称 */
-    @Column(nullable = false)
+    @Column(name = "name", nullable = false, length = 128)
     private String name;
 
     /** 分组排序权重 */
+    @Column(name = "sort_order")
     private Double sortOrder;
 }

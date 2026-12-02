@@ -1,5 +1,9 @@
 package com.cloudtodo.service;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+
 import com.cloudtodo.dto.TagDto;
 import com.cloudtodo.entity.Tag;
 import com.cloudtodo.entity.User;
@@ -24,6 +28,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class TagService {
+    private static Instant toInstant(LocalDateTime v) { return v == null ? null : v.toInstant(ZoneOffset.UTC); }
 
     private final TagRepository tagRepository;
     private final CurrentUserService currentUserService;
@@ -32,7 +37,7 @@ public class TagService {
     @Transactional(readOnly = true)
     public List<TagDto> listForCurrentUser() {
         User user = currentUserService.get();
-        List<TagDto> result = tagRepository.findByUserIdAndDeletedFalseOrderByUpdatedAtDesc(user.getId())
+        List<TagDto> result = tagRepository.findByUserExternalIdAndDeletedFalseOrderByUpdateTimeDesc(user.getId())
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -46,7 +51,7 @@ public class TagService {
         User user = currentUserService.get();
         String name = req.name().trim();
         log.info("创建标签 userId={} name={}", user.getId(), name);
-        if (tagRepository.findByUserIdAndNameAndDeletedFalse(user.getId(), name).isPresent()) {
+        if (tagRepository.findByUserExternalIdAndNameAndDeletedFalse(user.getId(), name).isPresent()) {
             throw new ConflictException("标签已存在: " + name);
         }
         Tag tag = tagRepository.save(Tag.builder()
@@ -66,7 +71,7 @@ public class TagService {
         String name = req.name().trim();
         log.info("重命名标签 userId={} tagId={} name={}", user.getId(), id, name);
         Tag tag = getOwned(id);
-        tagRepository.findByUserIdAndNameAndDeletedFalse(user.getId(), name)
+        tagRepository.findByUserExternalIdAndNameAndDeletedFalse(user.getId(), name)
                 .filter(other -> !other.getId().equals(id))
                 .ifPresent(other -> {
                     throw new ConflictException("标签已存在: " + name);
@@ -91,12 +96,12 @@ public class TagService {
     /** 按用户查找标签，不存在抛 404 */
     private Tag getOwned(String id) {
         User user = currentUserService.get();
-        return tagRepository.findByIdAndUserId(id, user.getId())
+        return tagRepository.findByExternalIdAndUserExternalId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("标签不存在: " + id));
     }
 
     /** 实体转 DTO */
     private TagDto toDto(Tag t) {
-        return new TagDto(t.getId(), t.getName(), t.isDeleted(), t.getCreatedAt(), t.getUpdatedAt());
+        return new TagDto(t.getId(), t.getName(), t.getDeleted(), toInstant(t.getCreateTime()), toInstant(t.getUpdateTime()));
     }
 }

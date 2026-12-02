@@ -24,7 +24,7 @@ public class PriorityBackfillRunner implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         int updated = jdbcTemplate.update("""
                 update todo_tasks
-                set priority = 'HIGH', updated_at = current_timestamp
+                set priority = 'HIGH', update_time = current_timestamp
                 where important = true and (priority is null or priority = 'NONE')
                 """);
         if (updated > 0) {

@@ -37,6 +37,7 @@ public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
+    private final AuthRequestDecryptionFilter authRequestDecryptionFilter;
 
     /** BCrypt 密码编码器（注册存哈希 / 登录比对） */
     @Bean
@@ -86,7 +87,8 @@ public class SecurityConfig {
                 .exceptionHandling(eh -> eh
                         .authenticationEntryPoint(this::write401)
                         .accessDeniedHandler(this::write403))
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(authRequestDecryptionFilter, JwtAuthFilter.class);
         return http.build();
     }
 

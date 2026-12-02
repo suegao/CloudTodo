@@ -4,6 +4,8 @@ import com.cloudtodo.android.data.remote.dto.AttachmentDto
 import com.cloudtodo.android.data.remote.dto.AuthRequest
 import com.cloudtodo.android.data.remote.dto.AuthResponse
 import com.cloudtodo.android.data.remote.dto.BatchTaskRequest
+import com.cloudtodo.android.data.remote.dto.CryptoKeyDto
+import com.cloudtodo.android.data.remote.dto.EncryptedAuthRequest
 import com.cloudtodo.android.data.remote.dto.FolderDto
 import com.cloudtodo.android.data.remote.dto.ListDto
 import com.cloudtodo.android.data.remote.dto.SmartParseDto
@@ -36,11 +38,22 @@ interface ApiService {
 
     /* ---------------- 认证 ---------------- */
 
+    @GET("api/auth/crypto-key")
+    suspend fun getCryptoKey(): CryptoKeyDto
+
     @POST("api/auth/register")
-    suspend fun register(@Body req: AuthRequest): AuthResponse
+    suspend fun register(@Body req: EncryptedAuthRequest): AuthResponse
 
     @POST("api/auth/login")
-    suspend fun login(@Body req: AuthRequest): AuthResponse
+    suspend fun login(@Body req: EncryptedAuthRequest): AuthResponse
+
+    /** 仅服务端 crypto-key 返回 404（未启用加密）时回退使用。 */
+    @POST("api/auth/login")
+    suspend fun loginPlain(@Body req: AuthRequest): AuthResponse
+
+    /** 仅服务端 crypto-key 返回 404（未启用加密）时回退使用。 */
+    @POST("api/auth/register")
+    suspend fun registerPlain(@Body req: AuthRequest): AuthResponse
 
     /* ---------------- 系统 ---------------- */
 

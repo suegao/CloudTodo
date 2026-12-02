@@ -412,7 +412,7 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         task.remove("updatedAt");
         JsonNode taskResult = push(Map.of("tasks", List.of(task)));
         assertEquals("updatedAt 不能为空", taskResult.path("conflicts").get(0).path("reason").asText());
-        assertTrue(taskRepository.findById(taskId).isEmpty());
+        assertTrue(taskRepository.findByExternalId(taskId).isEmpty());
 
         String tag1 = UUID.randomUUID().toString();
         String tag2 = UUID.randomUUID().toString();
@@ -450,9 +450,9 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         purge.put("purged", true);
         JsonNode result = push(Map.of("tasks", List.of(purge)));
         assertTrue(result.path("conflicts").isEmpty(), result.toString());
-        TodoTask stored = taskRepository.findById(syncTaskId).orElseThrow();
-        assertTrue(stored.isDeleted());
-        assertTrue(stored.isPurged());
+        TodoTask stored = taskRepository.findByExternalId(syncTaskId).orElseThrow();
+        assertTrue(stored.getDeleted());
+        assertTrue(stored.getPurged());
         assertTrue(findById(pull("epoch").path("tasks"), syncTaskId).path("purged").asBoolean());
     }
 
@@ -473,9 +473,9 @@ class TaskCoreFeaturesTest extends ApiTestBase {
                 .andExpect(jsonPath("$.count").value(3));
 
         assertEquals(List.of("排序三", "排序一", "排序二"), titles(getTasks("view=all&sort=manual")));
-        assertEquals(10.0, taskRepository.findById(third).orElseThrow().getSortOrder());
-        assertEquals(20.0, taskRepository.findById(first).orElseThrow().getSortOrder());
-        assertEquals(30.0, taskRepository.findById(second).orElseThrow().getSortOrder());
+        assertEquals(10.0, taskRepository.findByExternalId(third).orElseThrow().getSortOrder());
+        assertEquals(20.0, taskRepository.findByExternalId(first).orElseThrow().getSortOrder());
+        assertEquals(30.0, taskRepository.findByExternalId(second).orElseThrow().getSortOrder());
     }
 
     @Test
@@ -638,11 +638,11 @@ class TaskCoreFeaturesTest extends ApiTestBase {
 
         mockMvc.perform(delete("/api/folders/" + folderId).header("Authorization", auth()))
                 .andExpect(status().isOk());
-        assertNull(listRepository.findById(listId).orElseThrow().getFolderId());
+        assertNull(listRepository.findByExternalId(listId).orElseThrow().getFolder());
 
         mockMvc.perform(delete("/api/lists/" + listId).header("Authorization", auth()))
                 .andExpect(status().isOk());
-        assertNull(taskRepository.findById(taskId).orElseThrow().getList());
+        assertNull(taskRepository.findByExternalId(taskId).orElseThrow().getList());
 
         JsonNode changes = pull(watermark);
         assertTrue(findById(changes.path("lists"), listId).path("folderId").isNull());
@@ -693,7 +693,7 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         JsonNode next = onlyPlannedTask(title);
         assertEquals("2026-01-06", next.path("dueDate").asText());
         assertEquals(2, next.path("repeatOccurrence").asInt());
-        assertEquals(taskId, taskRepository.findById(next.path("id").asText()).orElseThrow().getRepeatSourceId());
+        assertEquals(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal(), taskRepository.findByExternalId(next.path("id").asText()).orElseThrow().getRepeatSourceId());
 
         // push 响应水位线必须早于本次生成下一次任务，随后 pull 不能跳过新 occurrence。
         JsonNode changes = pull(response.path("serverTime").asText());
@@ -720,15 +720,15 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         mockMvc.perform(post("/api/tasks/" + sourceId + "/complete").header("Authorization", auth()))
                 .andExpect(status().isOk());
         String firstNextId = onlyPlannedTask(title).path("id").asText();
-        assertEquals(1, taskRepository.findByRepeatSourceId(sourceId).size());
+        assertEquals(1, taskRepository.findByRepeatSourceId(taskRepository.findByExternalId(sourceId).orElseThrow().getIdInternal()).size());
 
         mockMvc.perform(post("/api/tasks/" + sourceId + "/reopen").header("Authorization", auth()))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/tasks/" + sourceId + "/complete").header("Authorization", auth()))
                 .andExpect(status().isOk());
 
-        assertEquals(1, taskRepository.findByRepeatSourceId(sourceId).size());
-        assertEquals(firstNextId, taskRepository.findByRepeatSourceId(sourceId).get(0).getId());
+        assertEquals(1, taskRepository.findByRepeatSourceId(taskRepository.findByExternalId(sourceId).orElseThrow().getIdInternal()).size());
+        assertEquals(firstNextId, taskRepository.findByRepeatSourceId(taskRepository.findByExternalId(sourceId).orElseThrow().getIdInternal()).get(0).getId());
     }
 
     @Test
@@ -767,7 +767,7 @@ class TaskCoreFeaturesTest extends ApiTestBase {
             executor.shutdownNow();
         }
 
-        assertEquals(1, taskRepository.findByRepeatSourceId(sourceId).size());
+        assertEquals(1, taskRepository.findByRepeatSourceId(taskRepository.findByExternalId(sourceId).orElseThrow().getIdInternal()).size());
     }
 
     @Test
@@ -874,7 +874,7 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         reactivateStep.put("updatedAt", Instant.now().plusSeconds(60).toString());
         JsonNode conflict = push(Map.of("steps", List.of(reactivateStep)));
         assertEquals("任务已彻底删除，不能激活步骤", conflict.path("conflicts").get(0).path("reason").asText());
-        assertTrue(stepRepository.findById(stepId).orElseThrow().isDeleted());
+        assertTrue(stepRepository.findByExternalId(stepId).orElseThrow().getDeleted());
 
         JsonNode changes = pull("epoch");
         assertTrue(findById(changes.path("steps"), stepId).path("deleted").asBoolean());
@@ -885,6 +885,7 @@ class TaskCoreFeaturesTest extends ApiTestBase {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
     void syncDeletedTaskKeepsActiveListAndClearsMissingList() throws Exception {
         String listId = createList(token, "删除墓碑保留清单");
         String taskId = createTaskJson(Map.of("title", "删除墓碑任务", "listId", listId)).path("id").asText();
@@ -895,14 +896,14 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         deleted.put("listId", null);
         JsonNode first = push(Map.of("tasks", List.of(deleted)));
         assertTrue(first.path("conflicts").isEmpty(), first.toString());
-        assertEquals(listId, taskRepository.findById(taskId).orElseThrow().getList().getId());
+        assertEquals(listId, taskRepository.findByExternalId(taskId).orElseThrow().getList().getId());
 
         Map<String, Object> missingList = taskUpsert(taskId, "删除墓碑任务", false, now.plusSeconds(120));
         missingList.put("deleted", true);
         missingList.put("listId", UUID.randomUUID().toString());
         JsonNode second = push(Map.of("tasks", List.of(missingList)));
         assertTrue(second.path("conflicts").isEmpty(), second.toString());
-        assertNull(taskRepository.findById(taskId).orElseThrow().getList());
+        assertNull(taskRepository.findByExternalId(taskId).orElseThrow().getList());
     }
 
     @Test
@@ -931,19 +932,19 @@ class TaskCoreFeaturesTest extends ApiTestBase {
     void priorityBackfillIsRepeatableAndKeepsExplicitPriority() throws Exception {
         String legacyId = createTaskJson(Map.of("title", "旧重要数据")).path("id").asText();
         String explicitId = createTaskJson(Map.of("title", "显式低优先级", "priority", "LOW")).path("id").asText();
-        jdbcTemplate.update("update todo_tasks set important = true, priority = 'NONE' where id = ?", legacyId);
+        jdbcTemplate.update("update todo_tasks set important = true, priority = 'NONE' where external_id = ?", legacyId);
 
         priorityBackfillRunner.run(new DefaultApplicationArguments());
         assertEquals("HIGH", jdbcTemplate.queryForObject(
-                "select priority from todo_tasks where id = ?", String.class, legacyId));
+                "select priority from todo_tasks where external_id = ?", String.class, legacyId));
         assertEquals("LOW", jdbcTemplate.queryForObject(
-                "select priority from todo_tasks where id = ?", String.class, explicitId));
+                "select priority from todo_tasks where external_id = ?", String.class, explicitId));
 
         priorityBackfillRunner.run(new DefaultApplicationArguments());
         assertEquals("HIGH", jdbcTemplate.queryForObject(
-                "select priority from todo_tasks where id = ?", String.class, legacyId));
+                "select priority from todo_tasks where external_id = ?", String.class, legacyId));
         assertEquals(0, jdbcTemplate.queryForObject(
-                "select count(*) from todo_tasks where id = ? and important = true and (priority is null or priority = 'NONE')",
+                "select count(*) from todo_tasks where external_id = ? and important = true and (priority is null or priority = 'NONE')",
                 Integer.class, legacyId));
     }
 
@@ -958,7 +959,7 @@ class TaskCoreFeaturesTest extends ApiTestBase {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"合法颜色\",\"color\":\"#abc\"}"))
                 .andExpect(status().isOk()).andReturn()).path("id").asText();
-        assertEquals("#abc", listRepository.findById(validId).orElseThrow().getColor());
+        assertEquals("#abc", listRepository.findByExternalId(validId).orElseThrow().getColor());
 
         String invalidId = UUID.randomUUID().toString();
         Map<String, Object> invalid = listUpsert(invalidId, "同步危险颜色", null, false, Instant.now());
@@ -966,12 +967,12 @@ class TaskCoreFeaturesTest extends ApiTestBase {
         JsonNode invalidResponse = push(Map.of("lists", List.of(invalid)));
         assertEquals("清单颜色格式不正确，仅允许 #RGB 或 #RRGGBB",
                 invalidResponse.path("conflicts").get(0).path("reason").asText());
-        assertTrue(listRepository.findById(invalidId).isEmpty());
+        assertTrue(listRepository.findByExternalId(invalidId).isEmpty());
 
         Map<String, Object> update = listUpsert(validId, "合法颜色", null, false, Instant.now().plusSeconds(60));
         update.put("color", "url(x)");
         JsonNode updateResponse = push(Map.of("lists", List.of(update)));
         assertTrue(updateResponse.path("conflicts").get(0).path("reason").asText().contains("颜色格式不正确"));
-        assertEquals("#abc", listRepository.findById(validId).orElseThrow().getColor());
+        assertEquals("#abc", listRepository.findByExternalId(validId).orElseThrow().getColor());
     }
 }

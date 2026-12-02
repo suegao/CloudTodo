@@ -1,5 +1,9 @@
 package com.cloudtodo.service;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+
 import com.cloudtodo.dto.StepDto;
 import com.cloudtodo.entity.TaskStep;
 import com.cloudtodo.entity.TodoTask;
@@ -20,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class TaskStepService {
+    private static Instant toInstant(LocalDateTime v) { return v == null ? null : v.toInstant(ZoneOffset.UTC); }
 
     private final TaskStepRepository stepRepository;
     private final TodoTaskRepository taskRepository;
@@ -30,7 +35,7 @@ public class TaskStepService {
     public java.util.List<StepDto> listForTask(String taskId) {
         User user = currentUserService.get();
         TodoTask task = getOwnedTask(taskId, user.getId());
-        java.util.List<StepDto> result = stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(task.getId())
+        java.util.List<StepDto> result = stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreateTimeAsc(task.getIdInternal())
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -61,7 +66,7 @@ public class TaskStepService {
     public StepDto update(String id, StepDto.StepRequest req) {
         log.info("更新步骤 stepId={} completed={}", id, req.completed());
         TaskStep step = getOwned(id);
-        if (step.getTask().isPurged()) {
+        if (step.getTask().getPurged()) {
             throw new NotFoundException("任务已彻底删除，不能修改步骤: " + step.getTask().getId());
         }
         if (req.title() != null && !req.title().isBlank()) {
@@ -88,21 +93,21 @@ public class TaskStepService {
 
     /** 按用户查找任务，不存在抛 404 */
     private TodoTask getOwnedTask(String taskId, String userId) {
-        return taskRepository.findByIdAndUserId(taskId, userId)
-                .filter(task -> !task.isPurged())
+        return taskRepository.findByExternalIdAndUserExternalId(taskId, userId)
+                .filter(task -> !task.getPurged())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + taskId));
     }
 
     /** 按 id + 任务所属用户查找步骤，不存在抛 404 */
     private TaskStep getOwned(String id) {
         User user = currentUserService.get();
-        return stepRepository.findByIdAndTaskUserId(id, user.getId())
+        return stepRepository.findByExternalIdAndTaskUserExternalId(id, user.getId())
                 .orElseThrow(() -> new NotFoundException("步骤不存在: " + id));
     }
 
     /** 实体转 DTO */
     private StepDto toDto(TaskStep s) {
-        return new StepDto(s.getId(), s.getTask().getId(), s.getTitle(), s.isCompleted(), s.isDeleted(),
-                s.getSortOrder(), s.getCreatedAt(), s.getUpdatedAt());
+        return new StepDto(s.getId(), s.getTask().getId(), s.getTitle(), s.getCompleted(), s.getDeleted(),
+                s.getSortOrder(), toInstant(s.getCreateTime()), toInstant(s.getUpdateTime()));
     }
 }

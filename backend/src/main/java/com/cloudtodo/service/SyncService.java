@@ -30,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -73,30 +74,30 @@ public class SyncService {
     public SyncDtos.SyncChangesResponse pull(String sinceParam) {
         User user = currentUserService.get();
         Instant since = DateUtil.parseSince(sinceParam);
-        log.info("同步 pull 开始 userId={} since={}", user.getId(), since);
+        log.info("同步 pull 开始 userId={} since={}", user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
 
-        List<TodoList> lists = listRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
-        List<Folder> folders = folderRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
-        List<Tag> tags = tagRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
-        List<TodoTask> tasks = taskRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
-        List<TaskStep> steps = stepRepository.findByTaskUserIdAndUpdatedAtAfter(user.getId(), since);
-        List<Attachment> attachments = attachmentRepository.findByUserIdAndUpdatedAtAfter(user.getId(), since);
+        List<TodoList> lists = listRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<Folder> folders = folderRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<Tag> tags = tagRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<TodoTask> tasks = taskRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<TaskStep> steps = stepRepository.findByTaskUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
+        List<Attachment> attachments = attachmentRepository.findByUserExternalIdAndUpdateTimeAfter(user.getId(), since.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
 
-        Map<String, List<TaskStep>> stepsByTask = new HashMap<>();
-        Map<String, List<String>> tagIdsByTask = new HashMap<>();
+        Map<Long, List<TaskStep>> stepsByTask = new HashMap<>();
+        Map<Long, List<Long>> tagIdsByTask = new HashMap<>();
         if (!tasks.isEmpty()) {
-            List<String> taskIds = tasks.stream().map(TodoTask::getId).toList();
+            List<Long> taskIds = tasks.stream().map(TodoTask::getIdInternal).toList();
             for (TaskStep s : stepRepository.findByTaskIdIn(taskIds)) {
-                stepsByTask.computeIfAbsent(s.getTask().getId(), k -> new ArrayList<>()).add(s);
+                stepsByTask.computeIfAbsent(s.getTask().getIdInternal(), k -> new ArrayList<>()).add(s);
             }
             for (Object[] row : taskRepository.findTagIdsByTaskIds(taskIds)) {
-                tagIdsByTask.computeIfAbsent((String) row[0], k -> new ArrayList<>()).add((String) row[1]);
+                tagIdsByTask.computeIfAbsent(((Number) row[0]).longValue(), k -> new ArrayList<>()).add(((Number) row[1]).longValue());
             }
         }
 
         List<TaskDto> taskDtos = tasks.stream()
-                .map(t -> mapper.toDto(t, tagIdsByTask.getOrDefault(t.getId(), List.of()),
-                        stepsByTask.getOrDefault(t.getId(), List.of()), 0))
+                .map(t -> mapper.toDto(t, tagIdsByTask.getOrDefault(t.getIdInternal(), List.of()),
+                        stepsByTask.getOrDefault(t.getIdInternal(), List.of()), 0))
                 .toList();
 
         SyncDtos.SyncChangesResponse resp = new SyncDtos.SyncChangesResponse(
@@ -135,14 +136,14 @@ public class SyncService {
                 conflicts.add(new SyncDtos.ConflictItem("folder", String.valueOf(u.id()), "参数不完整"));
                 continue;
             }
-            Optional<Folder> existing = folderRepository.findById(u.id());
+            Optional<Folder> existing = folderRepository.findByExternalId(u.id());
             if (existing.isPresent()) {
                 Folder f = existing.get();
-                if (!f.getUser().getId().equals(user.getId())) {
+                if (!f.getUser().getIdInternal().equals(user.getIdInternal())) {
                     conflicts.add(new SyncDtos.ConflictItem("folder", u.id(), "不属于当前用户"));
                     continue;
                 }
-                if (losesLww(u.updatedAt(), f.getUpdatedAt())) {
+                if (losesLww(u.updatedAt(), f.getUpdateTime().toInstant(ZoneOffset.UTC))) {
                     conflicts.add(new SyncDtos.ConflictItem("folder", u.id(), "服务端版本更新"));
                     continue;
                 }
@@ -158,7 +159,7 @@ public class SyncService {
                 }
             } else {
                 folderRepository.save(Folder.builder()
-                        .id(u.id()).user(user).name(safeName(u.name()))
+                        .externalId(u.id()).user(user).name(safeName(u.name()))
                         .sortOrder(u.sortOrder()).deleted(u.deleted()).build());
             }
         }
@@ -173,7 +174,7 @@ public class SyncService {
                 continue;
             }
             if (!u.deleted() && u.folderId() != null
-                    && folderRepository.findByIdAndUserId(u.folderId(), user.getId()).filter(f -> !f.isDeleted()).isEmpty()) {
+                    && folderRepository.findByExternalIdAndUserExternalId(u.folderId(), user.getId()).filter(f -> !f.getDeleted()).isEmpty()) {
                 conflicts.add(new SyncDtos.ConflictItem("list", u.id(), "分组不存在或未同步: " + u.folderId()));
                 continue;
             }
@@ -186,14 +187,14 @@ public class SyncService {
                     continue;
                 }
             }
-            Optional<TodoList> existing = listRepository.findById(u.id());
+            Optional<TodoList> existing = listRepository.findByExternalId(u.id());
             if (existing.isPresent()) {
                 TodoList l = existing.get();
-                if (!l.getUser().getId().equals(user.getId())) {
+                if (!l.getUser().getIdInternal().equals(user.getIdInternal())) {
                     conflicts.add(new SyncDtos.ConflictItem("list", u.id(), "不属于当前用户"));
                     continue;
                 }
-                if (losesLww(u.updatedAt(), l.getUpdatedAt())) {
+                if (losesLww(u.updatedAt(), l.getUpdateTime().toInstant(ZoneOffset.UTC))) {
                     conflicts.add(new SyncDtos.ConflictItem("list", u.id(), "服务端版本更新"));
                     continue;
                 }
@@ -202,15 +203,16 @@ public class SyncService {
                 } else {
                     l.setDeleted(false);
                     l.setName(u.name().trim());
-                    l.setFolderId(u.folderId());
+                    l.setFolder(u.folderId() == null ? null : folderRepository.findByExternalIdAndUserExternalId(u.folderId(), user.getId()).orElse(null));
                     l.setColor(color);
                     l.setIcon(u.icon());
                     listRepository.save(l);
                 }
             } else {
                 listRepository.save(TodoList.builder()
-                        .id(u.id()).user(user).name(safeName(u.name())).deleted(u.deleted())
-                        .folderId(u.folderId()).color(color).icon(u.icon()).build());
+                        .externalId(u.id()).user(user).name(safeName(u.name())).deleted(u.deleted())
+                        .folder(u.folderId() == null ? null : folderRepository.findByExternalIdAndUserExternalId(u.folderId(), user.getId()).orElse(null))
+                        .color(color).icon(u.icon()).build());
             }
         }
 
@@ -223,14 +225,14 @@ public class SyncService {
                 conflicts.add(new SyncDtos.ConflictItem("tag", String.valueOf(u.id()), "参数不完整"));
                 continue;
             }
-            Optional<Tag> existing = tagRepository.findById(u.id());
+            Optional<Tag> existing = tagRepository.findByExternalId(u.id());
             if (existing.isPresent()) {
                 Tag tag = existing.get();
-                if (!tag.getUser().getId().equals(user.getId())) {
+                if (!tag.getUser().getIdInternal().equals(user.getIdInternal())) {
                     conflicts.add(new SyncDtos.ConflictItem("tag", u.id(), "不属于当前用户"));
                     continue;
                 }
-                if (losesLww(u.updatedAt(), tag.getUpdatedAt())) {
+                if (losesLww(u.updatedAt(), tag.getUpdateTime().toInstant(ZoneOffset.UTC))) {
                     conflicts.add(new SyncDtos.ConflictItem("tag", u.id(), "服务端版本更新"));
                     continue;
                 }
@@ -238,8 +240,8 @@ public class SyncService {
                     tag.setDeleted(true);
                 } else {
                     String name = u.name().trim();
-                    if (tagRepository.findByUserIdAndNameAndDeletedFalse(user.getId(), name)
-                            .filter(other -> !other.getId().equals(u.id())).isPresent()) {
+                    if (tagRepository.findByUserExternalIdAndNameAndDeletedFalse(user.getId(), name)
+                            .filter(other -> !other.getExternalId().equals(u.id())).isPresent()) {
                         conflicts.add(new SyncDtos.ConflictItem("tag", u.id(), "标签已存在: " + name));
                         continue;
                     }
@@ -249,12 +251,12 @@ public class SyncService {
                 tagRepository.save(tag);
             } else {
                 String name = safeName(u.name());
-                if (!u.deleted() && tagRepository.findByUserIdAndNameAndDeletedFalse(user.getId(), name).isPresent()) {
+                if (!u.deleted() && tagRepository.findByUserExternalIdAndNameAndDeletedFalse(user.getId(), name).isPresent()) {
                     conflicts.add(new SyncDtos.ConflictItem("tag", u.id(), "标签已存在: " + name));
                     continue;
                 }
                 tagRepository.save(Tag.builder()
-                        .id(u.id()).user(user).name(name).deleted(u.deleted()).build());
+                        .externalId(u.id()).user(user).name(name).deleted(u.deleted()).build());
             }
         }
 
@@ -270,8 +272,8 @@ public class SyncService {
             boolean deleted = u.deleted() || u.purged();
             Optional<TodoList> listRef = Optional.empty();
             if (u.listId() != null) {
-                Optional<TodoList> ownedList = listRepository.findByIdAndUserId(u.listId(), user.getId())
-                        .filter(l -> !l.isDeleted());
+                Optional<TodoList> ownedList = listRepository.findByExternalIdAndUserExternalId(u.listId(), user.getId())
+                        .filter(l -> !l.getDeleted());
                 if (ownedList.isPresent()) {
                     listRef = ownedList;
                 } else if (!deleted) {
@@ -281,7 +283,7 @@ public class SyncService {
                 // 删除墓碑允许清单已不存在/已删除，此时 listRef 为空并按清除处理。
             }
 
-            List<String> tagIds = List.of();
+            List<Long> tagIds = List.of();
             if (!deleted && u.tagIds() != null) {
                 List<String> requestedTags = u.tagIds().stream()
                         .filter(id -> id != null && !id.isBlank())
@@ -289,14 +291,14 @@ public class SyncService {
                         .distinct()
                         .toList();
                 if (!requestedTags.isEmpty()) {
-                    List<Tag> owned = tagRepository.findByUserIdAndIdIn(user.getId(), requestedTags);
-                    Set<String> ownedIds = owned.stream().map(Tag::getId).collect(Collectors.toSet());
+                    List<Tag> owned = tagRepository.findByUserExternalIdAndExternalIdIn(user.getId(), requestedTags);
+                    Set<String> ownedIds = owned.stream().map(Tag::getExternalId).collect(Collectors.toSet());
                     List<String> unknown = requestedTags.stream().filter(id -> !ownedIds.contains(id)).toList();
                     if (!unknown.isEmpty()) {
                         conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "标签不存在或未同步: " + String.join(",", unknown)));
                         continue;
                     }
-                    tagIds = requestedTags;
+                    tagIds = owned.stream().filter(t -> requestedTags.contains(t.getExternalId())).map(Tag::getIdInternal).toList();
                 }
             }
 
@@ -313,28 +315,28 @@ public class SyncService {
                 }
             }
 
-            Optional<TodoTask> existing = taskRepository.findByIdForUpdate(u.id());
+            Optional<TodoTask> existing = taskRepository.findByExternalIdForUpdate(u.id());
             if (existing.isPresent()) {
                 TodoTask t = existing.get();
-                if (!t.getUser().getId().equals(user.getId())) {
+                if (!t.getUser().getIdInternal().equals(user.getIdInternal())) {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "不属于当前用户"));
                     continue;
                 }
-                if (t.isPurged() && !deleted) {
+                if (t.getPurged() && !deleted) {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "任务已彻底删除"));
                     continue;
                 }
-                if (losesLww(u.updatedAt(), t.getUpdatedAt())) {
+                if (losesLww(u.updatedAt(), t.getUpdateTime().toInstant(ZoneOffset.UTC))) {
                     conflicts.add(new SyncDtos.ConflictItem("task", u.id(), "服务端版本更新"));
                     continue;
                 }
-                boolean purgeTransition = u.purged() && !t.isPurged();
+                boolean purgeTransition = u.purged() && !t.getPurged();
                 int effectiveRepeatOccurrence = u.repeatOccurrence() == null
                         ? Math.max(1, t.getRepeatOccurrence())
                         : repeatOccurrence;
                 if (deleted && u.listId() == null && t.getList() != null) {
-                    boolean currentListActive = listRepository.findByIdAndUserId(t.getList().getId(), user.getId())
-                            .filter(l -> !l.isDeleted())
+                    boolean currentListActive = listRepository.findByExternalIdAndUserExternalId(t.getList().getId(), user.getId())
+                            .filter(l -> !l.getDeleted())
                             .isPresent();
                     if (!currentListActive) {
                         t.setList(null);
@@ -351,7 +353,7 @@ public class SyncService {
                 }
             } else {
                 TodoTask t = TodoTask.builder()
-                        .id(u.id())
+                        .externalId(u.id())
                         .user(user)
                         .title(safeName(u.title()))
                         .deleted(false)
@@ -375,23 +377,23 @@ public class SyncService {
                 conflicts.add(new SyncDtos.ConflictItem("step", String.valueOf(u.id()), "参数不完整"));
                 continue;
             }
-            Optional<TodoTask> task = taskRepository.findByIdAndUserId(u.taskId(), user.getId());
+            Optional<TodoTask> task = taskRepository.findByExternalIdAndUserExternalId(u.taskId(), user.getId());
             if (task.isEmpty()) {
                 conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "任务不存在或未同步: " + u.taskId()));
                 continue;
             }
-            if (task.get().isPurged() && !u.deleted()) {
+            if (task.get().getPurged() && !u.deleted()) {
                 conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "任务已彻底删除，不能激活步骤"));
                 continue;
             }
-            Optional<TaskStep> existing = stepRepository.findById(u.id());
+            Optional<TaskStep> existing = stepRepository.findByExternalId(u.id());
             if (existing.isPresent()) {
                 TaskStep s = existing.get();
-                if (!s.getTask().getId().equals(task.get().getId())) {
+                if (!s.getTask().getIdInternal().equals(task.get().getId())) {
                     conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "步骤属于其他任务"));
                     continue;
                 }
-                if (losesLww(u.updatedAt(), s.getUpdatedAt())) {
+                if (losesLww(u.updatedAt(), s.getUpdateTime().toInstant(ZoneOffset.UTC))) {
                     conflicts.add(new SyncDtos.ConflictItem("step", u.id(), "服务端版本更新"));
                     continue;
                 }
@@ -408,7 +410,7 @@ public class SyncService {
                 stepRepository.save(s);
             } else {
                 stepRepository.save(TaskStep.builder()
-                        .id(u.id()).task(task.get()).title(safeName(u.title()))
+                        .externalId(u.id()).task(task.get()).title(safeName(u.title()))
                         .completed(u.completed()).sortOrder(u.sortOrder()).deleted(u.deleted()).build());
             }
         }
@@ -421,7 +423,7 @@ public class SyncService {
     }
 
     /** 应用任务字段；完成态转换由调用方决定是否走共享重复服务。 */
-    private void applyTask(TodoTask t, SyncDtos.TaskUpsert u, TodoList list, List<String> tagIds,
+    private void applyTask(TodoTask t, SyncDtos.TaskUpsert u, TodoList list, List<Long> tagIds,
                            String repeatWeekdays, int repeatOccurrence) {
         if (u.deleted() || u.purged()) {
             // 删除墓碑不主动清空有效清单；仅显式携带的 listId 无效时清空。
@@ -461,8 +463,8 @@ public class SyncService {
     }
 
     private void purgeTaskDependents(TodoTask task) {
-        attachmentService.purgeForTask(task.getId());
-        for (TaskStep step : stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(task.getId())) {
+        attachmentService.purgeForTask(task.getIdInternal());
+        for (TaskStep step : stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreateTimeAsc(task.getIdInternal())) {
             step.setDeleted(true);
             stepRepository.save(step);
         }

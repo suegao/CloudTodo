@@ -39,8 +39,8 @@ public class RepeatTaskService {
     /** 按 id 加锁后设置完成状态，供 complete/reopen/batch 使用。 */
     @Transactional
     public TodoTask setCompleted(String taskId, User user, boolean completed) {
-        TodoTask task = taskRepository.findByIdForUpdate(taskId)
-                .filter(t -> t.getUser().getId().equals(user.getId()) && !t.isDeleted() && !t.isPurged())
+        TodoTask task = taskRepository.findByExternalIdForUpdate(taskId)
+                .filter(t -> t.getUser().getId().equals(user.getId()) && !t.getDeleted() && !t.getPurged())
                 .orElseThrow(() -> new NotFoundException("任务不存在: " + taskId));
         return applyCompletion(task, user, completed);
     }
@@ -52,11 +52,11 @@ public class RepeatTaskService {
     @Transactional
     public TodoTask applyCompletion(TodoTask task, User user, boolean completed) {
         if (completed) {
-            if (task.isCompleted()) {
+            if (task.getCompleted()) {
                 return taskRepository.save(task);
             }
             task.setCompleted(true);
-            task.setCompletedAt(Instant.now());
+            task.setCompletedAt(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC));
             task = taskRepository.save(task);
             spawnNextOccurrence(task, user);
             return task;
@@ -121,7 +121,7 @@ public class RepeatTaskService {
     /** 完成重复任务时生成下一次出现；仅追加一条，不补生成所有历史错过项。 */
     private void spawnNextOccurrence(TodoTask task, User user) {
         RepeatType type = task.getRepeatType() == null ? RepeatType.NONE : task.getRepeatType();
-        if (type == RepeatType.NONE || taskRepository.existsByRepeatSourceId(task.getId())) {
+        if (type == RepeatType.NONE || taskRepository.existsByRepeatSourceId(task.getIdInternal())) {
             return;
         }
         if (task.getRepeatCount() != null && task.getRepeatOccurrence() >= task.getRepeatCount()) {
@@ -159,7 +159,7 @@ public class RepeatTaskService {
                 .repeatUntil(task.getRepeatUntil())
                 .repeatCount(task.getRepeatCount())
                 .repeatOccurrence(task.getRepeatOccurrence() + 1)
-                .repeatSourceId(task.getId())
+                .repeatSourceId(task.getIdInternal())
                 .sortOrder(task.getSortOrder())
                 .tagIds(new ArrayList<>(task.getTagIds()))
                 .deleted(false)
@@ -167,7 +167,7 @@ public class RepeatTaskService {
                 .build();
         next = taskRepository.save(next);
 
-        for (TaskStep step : stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreatedAtAsc(task.getId())) {
+        for (TaskStep step : stepRepository.findByTaskIdAndDeletedFalseOrderBySortOrderAscCreateTimeAsc(task.getIdInternal())) {
             stepRepository.save(TaskStep.builder()
                     .task(next)
                     .title(step.getTitle())

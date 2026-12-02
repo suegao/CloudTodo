@@ -10,6 +10,14 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 
 > 另有 **API Key**（`ctk_` 前缀，长期有效），可经 `Authorization: Bearer ctk_...` 或 `X-Api-Key` 头携带，但**仅限 MCP 端点 `/mcp/**`**（见下方「API Key」与 [MCP.md](MCP.md)），访问 REST 接口返回 403。
 
+## 数据存储规范（双 ID）
+
+- 数据库内部主键 `id` 为 BIGINT 雪花 ID；`external_id` 为唯一 UUID 字符串。REST 路径、DTO、sync upsert 和响应中的 `id` 一律仍为 UUID，客户端协议不变。
+- 物理列使用 `del/status/create_by/create_by_name/create_time/update_by/update_by_name/update_time/tenant_id`；软删除对应 `del`。任务标签关联表为 `todo_task_tag_rel(task_id, tag_id)`，BIGINT 联合主键。
+- 审计时间实体中使用 `LocalDateTime`（UTC），DTO 继续使用 `Instant`，由 mapper 转换；`update_time` 保持非空以维持 LWW 水位线语义。
+- Flyway H2/MySQL 脚本负责新库建表，运行环境 `ddl-auto: validate`，测试 `create-drop`。MySQL 凭据由 `MYSQL_HOST/MYSQL_PORT/MYSQL_DB/MYSQL_USER/MYSQL_PASSWORD` 提供。
+- 多实例部署须用 `SNOWFLAKE_MACHINE_ID`（0-1023）分配不同机器号；未配置时仅适用于单实例开发环境。
+
 ## 认证
 
 | 方法 | 路径 | 说明 |
@@ -17,6 +25,16 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 | POST | `/api/auth/register` | 注册 `{email, password, displayName}` → `{token, expiresAt, user}` |
 | POST | `/api/auth/login` | 登录 `{email, password}` → `{token, expiresAt, user}` |
 | GET | `/api/auth/me` | 当前用户信息 |
+
+### 认证请求加密（可选）
+
+`app.auth-crypto.enabled=false` 时保持明文协议不变。启用后，仅 `POST /api/auth/login` 与 `POST /api/auth/register` 必须提交加密信封，原明文 JSON 统一返回 400；其余接口协议不变。
+
+先请求 `GET /api/auth/crypto-key`，响应字段为 `keyId`、`algorithm`（`AES-256-GCM+RSA-OAEP-256`）、`publicKey`（PEM X.509）、`publicKeyFingerprint`（`SHA-256:` + 公钥 DER 的 SHA-256 十六进制）、`issuedAt`、`expiresAt`。客户端首次通过可信渠道核对指纹后采用 TOFU 缓存，后续指纹变化必须拒绝请求。
+
+信封字段：`version=1`、`keyId`、`algorithm`、`requestId`、`timestamp`、`path`、`iv`、`encryptedKey`、`ciphertext`、`authTag`，二进制字段均为 Base64。客户端生成 32 字节 AES 密钥、12 字节 IV，以 RSA-OAEP-SHA256/MGF1-SHA256 包装 AES 密钥，再以 AES-256-GCM 加密业务 JSON。AAD 必须按 `keyId,requestId,timestamp,path` 字段顺序序列化为紧凑 JSON；`path` 必须与实际接口完全一致。
+
+服务端校验时间戳偏移不超过 60 秒，并在解密成功后原子登记 `requestId`，120 秒内重复返回 400；业务参数校验或账号密码错误也会消耗该 requestId，重试必须换新 ID。启用时 PEM 公私钥及指纹必填，RSA 至少 2048 位；防重放仅支持 `memory`，配置 `redis` 会启动失败。登录按 IP+邮箱限流（默认 60 秒 20 次），失败后递增延迟，均可配置或关闭。
 
 ## API Key（MCP 专用凭据）
 

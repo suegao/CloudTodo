@@ -20,6 +20,8 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -33,6 +35,7 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class ApiKeyService {
+    private static Instant toInstant(LocalDateTime v) { return v == null ? null : v.toInstant(ZoneOffset.UTC); }
 
     /** 明文 key 固定前缀（便于客户端与日志辨认） */
     private static final String KEY_PREFIX = "ctk_";
@@ -69,15 +72,15 @@ public class ApiKeyService {
                 .keyPrefix(rawKey.substring(0, PREFIX_DISPLAY_LEN))
                 .build());
         log.info("创建 API Key userId={} name={} keyPrefix={} id={}", user.getId(), trimmed, key.getKeyPrefix(), key.getId());
-        return new ApiKeyCreatedDto(key.getId(), key.getName(), rawKey, key.getKeyPrefix(), key.getCreatedAt());
+        return new ApiKeyCreatedDto(key.getId(), key.getName(), rawKey, key.getKeyPrefix(), toInstant(key.getCreateTime()));
     }
 
     /** 当前用户的 Key 列表（不含完整明文） */
     @Transactional(readOnly = true)
     public List<ApiKeyDto> list() {
         User user = currentUserService.get();
-        List<ApiKeyDto> result = apiKeyRepository.findByUserAndDeletedFalseOrderByCreatedAtDesc(user).stream()
-                .map(k -> new ApiKeyDto(k.getId(), k.getName(), k.getKeyPrefix(), k.getCreatedAt(), k.getLastUsedAt()))
+        List<ApiKeyDto> result = apiKeyRepository.findByUserAndDeletedFalseOrderByCreateTimeDesc(user).stream()
+                .map(k -> new ApiKeyDto(k.getId(), k.getName(), k.getKeyPrefix(), toInstant(k.getCreateTime()), toInstant(k.getLastUsedAt())))
                 .toList();
         log.info("查询 API Key 列表 userId={} 返回 {} 条", user.getId(), result.size());
         return result;
@@ -88,7 +91,7 @@ public class ApiKeyService {
     public void revoke(String id) {
         User user = currentUserService.get();
         log.info("吊销 API Key userId={} keyId={}", user.getId(), id);
-        ApiKey key = apiKeyRepository.findByIdAndUser(id, user)
+        ApiKey key = apiKeyRepository.findByExternalIdAndUser(id, user)
                 .orElseThrow(() -> new NotFoundException("API Key 不存在"));
         key.setDeleted(true);
         apiKeyRepository.save(key);
@@ -107,8 +110,8 @@ public class ApiKeyService {
         }
         ApiKey key = found.get();
         Instant now = Instant.now();
-        if (key.getLastUsedAt() == null || key.getLastUsedAt().isBefore(now.minus(LAST_USED_THROTTLE))) {
-            key.setLastUsedAt(now);
+        if (toInstant(key.getLastUsedAt()) == null || toInstant(key.getLastUsedAt()).isBefore(now.minus(LAST_USED_THROTTLE))) {
+            key.setLastUsedAt(now.atZone(java.time.ZoneOffset.UTC).toLocalDateTime());
             apiKeyRepository.save(key);
         }
         return found;

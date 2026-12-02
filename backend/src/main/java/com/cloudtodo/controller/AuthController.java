@@ -23,6 +23,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final com.cloudtodo.config.AuthCryptoProperties cryptoProperties;
+
+    /** 获取认证公钥；首次信任由客户端缓存指纹，后续严格比对。 */
+    @GetMapping("/crypto-key")
+    public ResponseEntity<java.util.Map<String, Object>> cryptoKey() {
+        if (!cryptoProperties.isEnabled()) {
+            throw new com.cloudtodo.exception.ApiException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "认证加密未启用");
+        }
+        return ResponseEntity.ok(authService.cryptoKeyInfo());
+    }
 
     /** 注册新账号（邮箱重复返回 409；成功直接返回登录态） */
     @PostMapping("/register")
@@ -32,8 +43,9 @@ public class AuthController {
 
     /** 登录（凭据错误统一返回 401「邮箱或密码错误」） */
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req) {
-        return ResponseEntity.ok(authService.login(req));
+    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req,
+                                              jakarta.servlet.http.HttpServletRequest request) {
+        return ResponseEntity.ok(authService.login(req, request.getRemoteAddr()));
     }
 
     /** 获取当前登录用户信息 */

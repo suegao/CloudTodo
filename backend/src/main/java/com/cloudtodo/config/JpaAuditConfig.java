@@ -17,8 +17,13 @@ import java.util.Optional;
  * 无认证上下文的系统写库（注册建号、API Key 认证节流更新 lastUsedAt 等）默认填充 SYSTEM。
  */
 @Configuration
-@EnableJpaAuditing(auditorAwareRef = "auditorAware")
+@EnableJpaAuditing(auditorAwareRef = "auditorAware", dateTimeProviderRef = "dateTimeProvider")
 public class JpaAuditConfig {
+
+    @Bean
+    public org.springframework.data.auditing.DateTimeProvider dateTimeProvider() {
+        return () -> java.util.Optional.of(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC));
+    }
 
     /** 审计人提供者：principal 为 User 时取其 id，否则（系统写库）填 SYSTEM */
     @Bean

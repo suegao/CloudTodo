@@ -7,4 +7,8 @@ public class UnauthorizedException extends ApiException {
     public UnauthorizedException(String message) {
         super(HttpStatus.UNAUTHORIZED, message);
     }
+
+    public UnauthorizedException(String message, HttpStatus status) {
+        super(status, message);
+    }
 }

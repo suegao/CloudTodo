@@ -65,8 +65,8 @@ class TagFlowTest extends ApiTestBase {
         // 删除（软删除）
         mockMvc.perform(delete("/api/tags/" + tagId).header("Authorization", auth))
                 .andExpect(status().isOk());
-        Tag tag = tagRepository.findById(tagId).orElseThrow();
-        assertTrue(tag.isDeleted(), "标签应被软删除而非物理删除");
+        Tag tag = tagRepository.findByExternalId(tagId).orElseThrow();
+        assertTrue(tag.getDeleted(), "标签应被软删除而非物理删除");
         // 已删除的标签不再出现在列表里
         mockMvc.perform(get("/api/tags").header("Authorization", auth))
                 .andExpect(status().isOk())
@@ -118,10 +118,10 @@ class TagFlowTest extends ApiTestBase {
                 .andExpect(jsonPath("$.tagIds").value(org.hamcrest.Matchers.hasSize(2)));
 
         // 落库校验：两个标签都在
-        List<String> stored = taskRepository.findTagIdsByTaskId(taskId);
+        List<Long> stored = taskRepository.findTagIdsByTaskId(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal());
         assertEquals(2, stored.size());
-        assertTrue(stored.contains(tagWork));
-        assertTrue(stored.contains(tagUrgent));
+        assertTrue(stored.contains(tagRepository.findByExternalId(tagWork).orElseThrow().getIdInternal()));
+        assertTrue(stored.contains(tagRepository.findByExternalId(tagUrgent).orElseThrow().getIdInternal()));
 
         // PUT 全量覆盖：只留一个标签
         mockMvc.perform(put("/api/tasks/" + taskId).header("Authorization", auth)
@@ -139,7 +139,7 @@ class TagFlowTest extends ApiTestBase {
                                 "title", "带标签的任务",
                                 "tagIds", List.of()))))
                 .andExpect(status().isOk());
-        assertTrue(taskRepository.findTagIdsByTaskId(taskId).isEmpty());
+        assertTrue(taskRepository.findTagIdsByTaskId(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal()).isEmpty());
     }
 
     @Test
@@ -224,8 +224,8 @@ class TagFlowTest extends ApiTestBase {
                 .andExpect(status().isOk());
 
         // 任务上的引用保留（软删除语义），标签本身已标记删除
-        assertTrue(taskRepository.findTagIdsByTaskId(taskId).contains(tagId), "标签软删后任务引用应保留");
-        assertTrue(tagRepository.findById(tagId).orElseThrow().isDeleted());
+        assertTrue(taskRepository.findTagIdsByTaskId(taskRepository.findByExternalId(taskId).orElseThrow().getIdInternal()).contains(tagRepository.findByExternalId(tagId).orElseThrow().getIdInternal()), "标签软删后任务引用应保留");
+        assertTrue(tagRepository.findByExternalId(tagId).orElseThrow().getDeleted());
     }
 
     @Test

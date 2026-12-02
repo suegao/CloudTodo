@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,7 +43,7 @@ class AuditFieldTest extends ApiTestBase {
         User user = userRepository.findByEmail(email).orElseThrow();
         assertEquals(BaseEntity.SYSTEM, user.getCreatedBy());
         assertEquals(BaseEntity.SYSTEM, user.getUpdatedBy());
-        assertFalse(user.isDeleted());
+        assertFalse(user.getDeleted());
     }
 
     @Test
@@ -52,11 +53,11 @@ class AuditFieldTest extends ApiTestBase {
 
         String taskId = createTask(token, Map.of("title", "审计任务"));
         User user = userRepository.findByEmail(email).orElseThrow();
-        TodoTask task = taskRepository.findById(taskId).orElseThrow();
+        TodoTask task = taskRepository.findByExternalId(taskId).orElseThrow();
         assertEquals(user.getId(), task.getCreatedBy());
         assertEquals(user.getId(), task.getUpdatedBy());
-        assertFalse(task.isDeleted());
-        Instant createdAt = task.getCreatedAt();
+        assertFalse(task.getDeleted());
+        LocalDateTime createdAt = task.getCreateTime();
 
         // 全量更新：updatedBy 仍为当前用户，createdAt 不被覆盖
         mockMvc.perform(put("/api/tasks/" + taskId)
@@ -67,8 +68,8 @@ class AuditFieldTest extends ApiTestBase {
                 // 审计字段仅落库，不出现在响应里
                 .andExpect(jsonPath("$.createdBy").doesNotExist())
                 .andExpect(jsonPath("$.updatedBy").doesNotExist());
-        TodoTask updated = taskRepository.findById(taskId).orElseThrow();
+        TodoTask updated = taskRepository.findByExternalId(taskId).orElseThrow();
         assertEquals(user.getId(), updated.getUpdatedBy());
-        assertEquals(createdAt, updated.getCreatedAt());
+        assertEquals(createdAt, updated.getCreateTime());
     }
 }

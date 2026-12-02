@@ -84,7 +84,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
         String uid = jwtService.parse(token).get("uid", String.class);
-        userRepository.findById(uid)
+        userRepository.findByExternalId(uid)
                 .ifPresent(user -> setAuthentication(request, user, ROLE_USER));
     }
 

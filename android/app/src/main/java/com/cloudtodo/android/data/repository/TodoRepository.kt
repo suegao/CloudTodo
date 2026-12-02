@@ -13,6 +13,7 @@ import com.cloudtodo.android.data.local.db.entity.TagEntity
 import com.cloudtodo.android.data.local.db.entity.TaskEntity
 import com.cloudtodo.android.data.prefs.SettingsStore
 import com.cloudtodo.android.data.remote.ApiService
+import com.cloudtodo.android.data.remote.AuthCryptoClient
 import com.cloudtodo.android.data.remote.ServerSwitchPolicy
 import com.cloudtodo.android.data.remote.ServerUrls
 import com.cloudtodo.android.data.remote.dto.ApiErrorDto
@@ -77,6 +78,7 @@ data class SmartListCounts(
  */
 class TodoRepository(
     private val apiProvider: () -> ApiService,
+    private val authCryptoProvider: () -> AuthCryptoClient,
     private val db: AppDatabase,
     private val settings: SettingsStore,
     private val application: Context,
@@ -204,7 +206,9 @@ class TodoRepository(
     /* ---------------- 认证 ---------------- */
 
     suspend fun login(email: String, password: String): Result<Unit> = try {
-        val resp = api.login(AuthRequest(email = email, password = password))
+        val auth = AuthRequest(email = email, password = password)
+        val encrypted = authCryptoProvider().encryptOrNullIfDisabled(auth, AuthCryptoClient.AUTH_PATH_LOGIN)
+        val resp = if (encrypted != null) api.login(encrypted) else api.loginPlain(auth)
         require(resp.token.isNotBlank()) { "登录响应缺少令牌" }
         resetLocalData()
         settings.setToken(resp.token)
@@ -214,7 +218,9 @@ class TodoRepository(
     }
 
     suspend fun register(email: String, password: String, displayName: String): Result<Unit> = try {
-        val resp = api.register(AuthRequest(email = email, password = password, displayName = displayName))
+        val auth = AuthRequest(email = email, password = password, displayName = displayName)
+        val encrypted = authCryptoProvider().encryptOrNullIfDisabled(auth, AuthCryptoClient.AUTH_PATH_REGISTER)
+        val resp = if (encrypted != null) api.register(encrypted) else api.registerPlain(auth)
         require(resp.token.isNotBlank()) { "注册响应缺少令牌" }
         resetLocalData()
         settings.setToken(resp.token)

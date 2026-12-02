@@ -172,8 +172,8 @@ class ApiKeyFlowTest extends ApiTestBase {
                 .andExpect(status().isUnauthorized());
 
         // 软删除约定：吊销记录保留（deleted=true），列表不再返回
-        com.cloudtodo.entity.ApiKey key = apiKeyRepository.findById(created.id()).orElseThrow();
-        Assertions.assertTrue(key.isDeleted(), "吊销后记录应保留且标记软删除");
+        com.cloudtodo.entity.ApiKey key = apiKeyRepository.findByExternalId(created.id()).orElseThrow();
+        Assertions.assertTrue(key.getDeleted(), "吊销后记录应保留且标记软删除");
         mockMvc.perform(get("/api/keys").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
