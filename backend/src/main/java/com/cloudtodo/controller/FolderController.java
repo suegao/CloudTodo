@@ -2,6 +2,7 @@ package com.cloudtodo.controller;
 
 import com.cloudtodo.dto.FolderDto;
 import com.cloudtodo.service.FolderService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +19,7 @@ import java.util.List;
 /**
  * 清单分组（文件夹）CRUD。
  */
+@Tag(name = "清单分组")
 @RestController
 @RequestMapping("/api/folders")
 @RequiredArgsConstructor

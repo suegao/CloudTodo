@@ -2,6 +2,7 @@ package com.cloudtodo.controller;
 
 import com.cloudtodo.dto.TagDto;
 import com.cloudtodo.service.TagService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +19,7 @@ import java.util.List;
 /**
  * 任务标签：跨清单的用户级标签，一个任务可挂多个标签。
  */
+@Tag(name = "任务标签")
 @RestController
 @RequestMapping("/api/tags")
 @RequiredArgsConstructor

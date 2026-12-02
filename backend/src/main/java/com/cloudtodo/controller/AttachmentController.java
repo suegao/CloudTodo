@@ -4,6 +4,8 @@ import com.cloudtodo.dto.AttachmentDto;
 import com.cloudtodo.entity.Attachment;
 import com.cloudtodo.service.AttachmentService;
 import com.cloudtodo.storage.StorageService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
@@ -27,6 +29,7 @@ import java.util.List;
 /**
  * 附件上传 / 下载（本地存储流式下载；MinIO 返回预签名 URL）。
  */
+@Tag(name = "附件管理")
 @RestController
 @RequiredArgsConstructor
 public class AttachmentController {
@@ -35,7 +38,8 @@ public class AttachmentController {
     private final StorageService storageService;
 
     /** 上传附件到指定任务（单文件字段名 file，上限 200MB） */
-    @PostMapping("/api/tasks/{taskId}/attachments")
+    @Operation(summary = "上传任务附件", description = "使用 multipart/form-data 上传，文件字段名为 file；单个文件最大 200MB，整个请求最大 220MB。空文件返回 400。")
+    @PostMapping(consumes = "multipart/form-data", value = "/api/tasks/{taskId}/attachments")
     public ResponseEntity<AttachmentDto> upload(@PathVariable String taskId,
                                                 @RequestParam("file") MultipartFile file) throws Exception {
         AttachmentDto dto = attachmentService.upload(taskId, file);

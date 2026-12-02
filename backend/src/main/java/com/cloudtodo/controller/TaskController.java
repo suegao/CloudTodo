@@ -4,6 +4,8 @@ import com.cloudtodo.dto.TaskBatchRequest;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.entity.Priority;
 import com.cloudtodo.service.TodoTaskService;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,6 +24,7 @@ import java.util.Map;
 /**
  * 任务：微软 To Do 智能视图 + 状态操作 + 重复任务。
  */
+@Tag(name = "任务管理")
 @RestController
 @RequestMapping("/api/tasks")
 @RequiredArgsConstructor
@@ -43,15 +46,15 @@ public class TaskController {
      * @param from/to   日历区间或普通视图的截止日期范围（闭区间）
      */
     @GetMapping
-    public List<TaskDto> list(@RequestParam(required = false) String view,
-                              @RequestParam(required = false) String listId,
-                              @RequestParam(required = false) String tagId,
-                              @RequestParam(required = false) Priority priority,
-                              @RequestParam(required = false) String q,
-                              @RequestParam(required = false) Boolean completed,
-                              @RequestParam(required = false) String sort,
-                              @RequestParam(required = false) String from,
-                              @RequestParam(required = false) String to) {
+    public List<TaskDto> list(@Parameter(description = "任务视图：myday=我的一天，important=重要，planned=已计划，all=所有，completed=已完成，trash=回收站，calendar=日历区间。", example = "myday") @RequestParam(required = false) String view,
+                              @Parameter(description = "指定清单 id，优先于 view。", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @RequestParam(required = false) String listId,
+                              @Parameter(description = "指定标签 id，可与 listId 同时生效。", example = "7c9e6679-7425-40de-944b-e07fc1f90ae7") @RequestParam(required = false) String tagId,
+                              @Parameter(description = "优先级过滤。", example = "HIGH") @RequestParam(required = false) Priority priority,
+                              @Parameter(description = "标题或备注关键字搜索。", example = "会议") @RequestParam(required = false) String q,
+                              @Parameter(description = "覆盖完成状态过滤；view=completed 时固定为 true。", example = "true") @RequestParam(required = false) Boolean completed,
+                              @Parameter(description = "排序方式：smart=智能（默认），due=截止日期，importance=重要性，alpha=标题，created=创建时间，manual=手动。", example = "due") @RequestParam(required = false) String sort,
+                              @Parameter(description = "开始日期（YYYY-MM-DD）；calendar 视图必填，普通视图用于截止日期下界。", example = "2026-12-02") @RequestParam(required = false) String from,
+                              @Parameter(description = "结束日期（YYYY-MM-DD）；calendar 视图必填，普通视图用于截止日期上界。", example = "2026-12-31") @RequestParam(required = false) String to) {
         return taskService.listByView(view, listId, tagId, priority, q, completed, sort, from, to);
     }
 

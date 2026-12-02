@@ -4,6 +4,7 @@ import com.cloudtodo.dto.StepDto;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.service.TaskStepService;
 import com.cloudtodo.service.TodoTaskService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,6 +22,7 @@ import java.util.Map;
 /**
  * 任务步骤（子清单）。
  */
+@Tag(name = "任务步骤")
 @RestController
 @RequiredArgsConstructor
 public class StepController {

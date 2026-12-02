@@ -27,7 +27,7 @@ claude mcp add --transport http cloudtodo http://localhost:8087/mcp \
 
 Cherry Studio / Cline 等图形客户端：选择「Streamable HTTP」类型，地址填 `http://<服务器IP>:8087/mcp`，在 Headers 里加 `Authorization: Bearer ctk_xxx`（也支持 `X-Api-Key: ctk_xxx`）。
 
-> 端口以服务端实际配置为准（仓库 `application.yml` 默认为 8080，本文示例沿用部署环境惯用的 8087）。
+> 端口以服务端实际配置为准（仓库 `application.yml` 默认端口已调整为 12313，本文示例沿用部署环境惯用的 8087）。
 
 ### 备选：登录 JWT
 

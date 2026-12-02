@@ -4,6 +4,7 @@ import com.cloudtodo.dto.ListDto;
 import com.cloudtodo.dto.TaskDto;
 import com.cloudtodo.service.TodoListService;
 import com.cloudtodo.service.TodoTaskService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,6 +21,7 @@ import java.util.List;
 /**
  * 任务清单 CRUD。
  */
+@Tag(name = "任务清单")
 @RestController
 @RequestMapping("/api/lists")
 @RequiredArgsConstructor

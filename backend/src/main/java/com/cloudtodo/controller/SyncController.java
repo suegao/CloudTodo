@@ -2,6 +2,8 @@ package com.cloudtodo.controller;
 
 import com.cloudtodo.dto.SyncDtos;
 import com.cloudtodo.service.SyncService;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 多端同步：拉取变更 / 批量上报（LWW）。
  */
+@Tag(name = "多端同步")
 @RestController
 @RequestMapping("/api/sync")
 @RequiredArgsConstructor
@@ -25,7 +28,7 @@ public class SyncController {
      * since 为空或 epoch 时全量拉取。返回 serverTime 作为下次拉取的水位线。
      */
     @GetMapping("/changes")
-    public SyncDtos.SyncChangesResponse changes(@RequestParam(required = false) String since) {
+    public SyncDtos.SyncChangesResponse changes(@Parameter(description = "上次拉取返回的 serverTime（ISO 8601 时间）；为空时全量拉取。返回的 serverTime 作为下次拉取水位线。", example = "2026-12-02T08:00:00Z") @RequestParam(required = false) String since) {
         return syncService.pull(since);
     }
 

@@ -55,6 +55,13 @@
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
 
+        <!-- Swagger / OpenAPI 在线接口文档（适配 Spring Boot 3） -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>2.5.0</version>
+        </dependency>
+
         <!-- 默认数据库: MySQL (application.yml 默认激活 mysql profile) -->
         <dependency>
             <groupId>com.mysql</groupId>
