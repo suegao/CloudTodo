@@ -424,7 +424,8 @@ async function api(path, opts = {}) {
   if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
   if (opts.body && !(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   const resp = await fetch(path, Object.assign({}, opts, { headers }));
-  if (resp.status === 401) {
+  // 登录/注册的 401 是凭据校验失败，保留后端错误信息交由表单展示；其余 401 才清除登录态
+  if (resp.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/register') {
     logout(false);
     showAuthView();
     throw new Error('登录已过期，请重新登录');

@@ -1,6 +1,7 @@
 package com.cloudtodo.controller;
 
 import com.cloudtodo.storage.StorageService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -11,6 +12,7 @@ import java.util.Map;
 /**
  * 系统信息：当前生效的存储模式等（供客户端展示与验收）。
  */
+@Tag(name = "系统信息")
 @RestController
 @RequestMapping("/api/system")
 @RequiredArgsConstructor

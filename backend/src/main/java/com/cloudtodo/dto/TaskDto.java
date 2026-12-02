@@ -1,6 +1,7 @@
 package com.cloudtodo.dto;
 
 import com.cloudtodo.entity.Priority;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -16,17 +17,17 @@ import java.util.List;
  */
 public record TaskDto(
         /** 任务 id（客户端可生成的 UUID） */
-        String id,
+        @Schema(description = "任务 id，由客户端生成或同步时指定", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") String id,
         /** 所属清单 id，null 表示未归类 */
         String listId,
         /** 所属清单名称（冗余返回，便于列表展示） */
         String listName,
         /** 任务标题 */
-        String title,
+        @Schema(description = "任务标题", example = "准备项目周报") String title,
         /** 备注，可为空 */
         String notes,
         /** 截止日期，可空 */
-        LocalDate dueDate,
+        @Schema(description = "截止日期，可为空", example = "2026-12-02") LocalDate dueDate,
         /** 任务开始时间（HH:mm），null = 全天任务 */
         @JsonFormat(pattern = "HH:mm") LocalTime dueTime,
         /** 任务结束时间（HH:mm），null = 无时长 */
@@ -36,15 +37,15 @@ public record TaskDto(
         /** 重要（星标），由 priority=HIGH 派生 */
         boolean important,
         /** 优先级 NONE/LOW/MEDIUM/HIGH */
-        Priority priority,
+        @Schema(description = "任务优先级", example = "HIGH") Priority priority,
         /** 加入“我的一天”的日期，null = 不在我的一天 */
         LocalDate myDayDate,
         /** 是否已完成 */
-        boolean completed,
+        @Schema(description = "是否已完成", example = "false") boolean completed,
         /** 完成时间；未完成为 null */
         Instant completedAt,
         /** 软删除标记 */
-        boolean deleted,
+        @Schema(description = "是否软删除（进入回收站）", example = "false") boolean deleted,
         /** 彻底清除标记；记录保留但不再出现在回收站 */
         boolean purged,
         /** 重复规则类型（NONE/DAILY/WEEKLY/MONTHLY/YEARLY） */
@@ -72,7 +73,7 @@ public record TaskDto(
         /** 创建时间 */
         Instant createdAt,
         /** 最后更新时间（同步水位线） */
-        Instant updatedAt
+        @Schema(description = "最后更新时间，作为同步水位线", example = "2026-12-02T08:00:00Z") Instant updatedAt
 ) {
 
     /**
@@ -84,15 +85,16 @@ public record TaskDto(
      */
     public record TaskRequest(
             /** 任务 id；为空时服务端生成，非空且不存在则按该 id 创建（支持离线生成后同步） */
-            String id,
+            @Schema(description = "任务 id；为空时由服务端生成，非空且不存在则按该 id 创建以支持离线同步", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") String id,
             /** 所属清单 id，null 表示未归类 */
             String listId,
             /** 任务标题 */
-            @NotBlank(message = "任务标题不能为空") @Size(max = 512, message = "任务标题最长 512 字符") String title,
+            @NotBlank(message = "任务标题不能为空") @Size(max = 512, message = "任务标题最长 512 字符")
+            @Schema(description = "任务标题，必填，最长 512 字符", example = "准备项目周报") String title,
             /** 备注，可空 */
             String notes,
             /** 截止日期（宽松字符串），null 表示清除 */
-            String dueDate,
+            @Schema(description = "截止日期宽松字符串，null 表示清除", example = "2026-12-02") String dueDate,
             /** 任务开始时间（宽松 HH:mm），null 表示清除 */
             String dueTime,
             /** 任务结束时间（宽松 HH:mm），null 表示清除 */
@@ -102,7 +104,7 @@ public record TaskDto(
             /** 旧版重要字段；未提供 priority 且为 true 时映射为 HIGH */
             Boolean important,
             /** 优先级；提供时以它为准并同步 important */
-            Priority priority,
+            @Schema(description = "优先级；提供时以它为准并同步 important", example = "HIGH") Priority priority,
             /** 加入“我的一天”的日期（宽松字符串），null 表示移出我的一天 */
             String myDayDate,
             /** 是否已完成（PUT 全量覆盖语义） */
@@ -128,7 +130,7 @@ public record TaskDto(
             /** 步骤子清单；null 表示不修改，非空按全量替换处理 */
             List<StepDto.StepRequest> steps,
             /** 彻底清除标记；true 时任务同时视为已删除 */
-            boolean purged
+            @Schema(description = "彻底清除标记；true 时任务同时视为已删除", example = "false") boolean purged
     ) {
     }
 }

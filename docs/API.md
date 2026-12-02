@@ -1,6 +1,10 @@
 # CloudTodo API 文档
 
-基础地址：`http://localhost:8080`（默认端口）。除认证接口外，所有请求都需要：
+在线接口文档（Swagger UI）：[http://localhost:12313/swagger-ui.html](http://localhost:12313/swagger-ui.html)
+
+先调用注册或登录接口获取 JWT，再点击 Swagger UI 右上角 **Authorize** 粘贴 token，即可在线调试 REST 接口。OpenAPI JSON 地址为 `/v3/api-docs`，需要 JWT；Swagger 静态页面可直接打开。API Key 仅限 MCP，不能用于本文档中的 REST 接口。
+
+基础地址：`http://localhost:12313`（默认端口）。除认证接口外，所有请求都需要：
 
 ```
 Authorization: Bearer <JWT>
@@ -9,6 +13,7 @@ Authorization: Bearer <JWT>
 JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有效。
 
 > 另有 **API Key**（`ctk_` 前缀，长期有效），可经 `Authorization: Bearer ctk_...` 或 `X-Api-Key` 头携带，但**仅限 MCP 端点 `/mcp/**`**（见下方「API Key」与 [MCP.md](MCP.md)），访问 REST 接口返回 403。
+
 
 ## 数据存储规范（双 ID）
 
@@ -25,16 +30,34 @@ JWT 通过 `/api/auth/register` 或 `/api/auth/login` 获取，默认 30 天有�
 | POST | `/api/auth/register` | 注册 `{email, password, displayName}` → `{token, expiresAt, user}` |
 | POST | `/api/auth/login` | 登录 `{email, password}` → `{token, expiresAt, user}` |
 | GET | `/api/auth/me` | 当前用户信息 |
+| GET | `/api/auth/crypto-key` | 认证加密公钥（仅启用加密时返回，否则 404） |
 
 ### 认证请求加密（可选）
 
-`app.auth-crypto.enabled=false` 时保持明文协议不变。启用后，仅 `POST /api/auth/login` 与 `POST /api/auth/register` 必须提交加密信封，原明文 JSON 统一返回 400；其余接口协议不变。
+`app.auth-crypto.enabled=false` 时保持明文协议不变。启用后，**仅** `POST /api/auth/login` 与 `POST /api/auth/register` 必须提交加密信封，原明文 JSON 统一返回 400；其余接口协议不变。
 
-先请求 `GET /api/auth/crypto-key`，响应字段为 `keyId`、`algorithm`（`AES-256-GCM+RSA-OAEP-256`）、`publicKey`（PEM X.509）、`publicKeyFingerprint`（`SHA-256:` + 公钥 DER 的 SHA-256 十六进制）、`issuedAt`、`expiresAt`。客户端首次通过可信渠道核对指纹后采用 TOFU 缓存，后续指纹变化必须拒绝请求。
+先请求 `GET /api/auth/crypto-key`，响应字段为 `keyId`、`algorithm`（`AES-256-GCM+RSA-OAEP-256`）、`publicKey`（PEM PKIX/X.509）、`publicKeyFingerprint`（`SHA-256:` + 公钥 DER 的 SHA-256 十六进制）、`issuedAt`、`expiresAt`（`Instant` ISO-8601）。客户端首次通过可信渠道核对指纹后采用 TOFU 缓存，后续指纹变化必须拒绝请求；TOFU 不能防御首次连接本身的中间人攻击。
 
-信封字段：`version=1`、`keyId`、`algorithm`、`requestId`、`timestamp`、`path`、`iv`、`encryptedKey`、`ciphertext`、`authTag`，二进制字段均为 Base64。客户端生成 32 字节 AES 密钥、12 字节 IV，以 RSA-OAEP-SHA256/MGF1-SHA256 包装 AES 密钥，再以 AES-256-GCM 加密业务 JSON。AAD 必须按 `keyId,requestId,timestamp,path` 字段顺序序列化为紧凑 JSON；`path` 必须与实际接口完全一致。
+信封示例（所有二进制字段均为 Base64）：
 
-服务端校验时间戳偏移不超过 60 秒，并在解密成功后原子登记 `requestId`，120 秒内重复返回 400；业务参数校验或账号密码错误也会消耗该 requestId，重试必须换新 ID。启用时 PEM 公私钥及指纹必填，RSA 至少 2048 位；防重放仅支持 `memory`，配置 `redis` 会启动失败。登录按 IP+邮箱限流（默认 60 秒 20 次），失败后递增延迟，均可配置或关闭。
+```json
+{
+  "version": 1,
+  "keyId": "default",
+  "algorithm": "AES-256-GCM+RSA-OAEP-256",
+  "requestId": "客户端每次请求唯一 UUID",
+  "timestamp": "2026-12-02T08:00:00Z",
+  "path": "/api/auth/login",
+  "iv": "12 字节随机 IV",
+  "encryptedKey": "RSA-OAEP-SHA256/MGF1-SHA256 加密的 32 字节 AES 密钥",
+  "ciphertext": "AES-256-GCM 密文",
+  "authTag": "16 字节 GCM tag"
+}
+```
+
+客户端生成 32 字节 AES 密钥、12 字节 IV，以公钥加密 AES 密钥，再加密业务 JSON。AAD 必须按 `keyId,requestId,timestamp,path` **字段顺序**序列化为紧凑 JSON 字节（时间戳为 `Instant` ISO 字符串），不得加入空格、换行或额外字段；`path` 必须与实际接口完全一致，否则拒绝跨接口重放。服务端校验时间戳偏移不超过 60 秒，并在解密成功后原子登记 `requestId`，120 秒内重复返回 400；业务参数校验或账号密码错误也会消耗该 requestId，重试必须换新 ID。
+
+启用配置时 `public-key`（X.509）、`private-key`（PKCS#8）、`fingerprint` 必填，RSA 公私钥均须至少 2048 位且指纹必须匹配；PEM 可内联或用 `file:/绝对路径`。防重放 `replay-cache-type` 仅支持 `memory`，配置 `redis` 会启动失败，避免静默降级。登录另按来源 IP + 邮箱限制频率（默认 60 秒 20 次，429），失败后递增延迟（默认 500ms，最大 5 秒）；两项均可通过 `app.auth-crypto.rate-limit-*` / `failure-delay-millis` 调整，测试可关闭。
 
 ## API Key（MCP 专用凭据）
 

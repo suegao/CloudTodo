@@ -80,6 +80,8 @@ public class SecurityConfig {
                         // 静态 Web 端资源
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/css/**", "/js/**",
                                 "/favicon.ico", "/error").permitAll()
+                        // Swagger UI 静态资源（页面与 OpenAPI JSON 仍需 JWT）
+                        .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         // MCP 端点：Web 登录 JWT 或 API Key 均可
                         .requestMatchers("/mcp/**").hasAnyAuthority(JwtAuthFilter.ROLE_USER, JwtAuthFilter.ROLE_APIKEY)
                         // 其余接口仅限 Web 登录 JWT（API Key 只开放 MCP）

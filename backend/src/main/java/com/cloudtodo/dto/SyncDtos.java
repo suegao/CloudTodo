@@ -1,6 +1,7 @@
 package com.cloudtodo.dto;
 
 import com.cloudtodo.entity.Priority;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,7 +20,7 @@ public final class SyncDtos {
     }
 
     /** 拉取变更响应：serverTime 为本次水位线，客户端下次 pull 以此作为 since */
-    public record SyncChangesResponse(Instant serverTime,
+    public record SyncChangesResponse(@Schema(description = "服务端当前时间；客户端下次以此作为 since 水位线", example = "2026-12-02T08:00:00Z") Instant serverTime,
                                       List<ListDto> lists,
                                       List<FolderDto> folders,
                                       List<TagDto> tags,
@@ -75,10 +76,13 @@ public final class SyncDtos {
     }
 
     /** 批量上报响应：被拒绝的项（服务端版本更新，客户端需重新拉取） */
-    public record PushResponse(Instant serverTime, List<ConflictItem> conflicts) {
+    public record PushResponse(@Schema(description = "服务端当前时间；客户端下次以此作为 since 水位线", example = "2026-12-02T08:00:00Z") Instant serverTime,
+                             @Schema(description = "冲突项列表；服务端版本较新的上报项被拒绝，客户端需重新拉取覆盖本地") List<ConflictItem> conflicts) {
     }
 
     /** 单条冲突：type 为实体类型（folder/list/task/step），reason 为拒绝原因 */
-    public record ConflictItem(String type, String id, String reason) {
+    public record ConflictItem(@Schema(description = "实体类型", allowableValues = {"folder", "list", "task", "step"}, example = "task") String type,
+                                 @Schema(description = "冲突实体的 id", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") String id,
+                                 @Schema(description = "拒绝原因", example = "服务端版本较新") String reason) {
     }
 }
