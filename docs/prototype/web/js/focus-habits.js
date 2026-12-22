@@ -149,7 +149,8 @@
     return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
   }
   function formatMinutes(seconds) {
-    const mins = Math.round(seconds / 60);
+    // 与 Android 的 formatMinutes 一致：向下取整，不足 1 分钟单独提示
+    const mins = Math.floor(seconds / 60);
     return mins > 0 ? `${mins} 分钟` : '不足 1 分钟';
   }
 
@@ -338,7 +339,9 @@
   function renderFocusStats() {
     const today = todayStr();
     const todaySessions = feature.sessions.filter((s) => s.focusDate === today);
-    $id('focus-today-minutes').textContent = formatMinutes(todaySessions.reduce((sum, s) => sum + s.actualDurationSeconds, 0));
+    const todaySeconds = todaySessions.reduce((sum, s) => sum + s.actualDurationSeconds, 0);
+    // 与 Android 端「今日专注」口径一致：按整分钟向下取整
+    $id('focus-today-minutes').textContent = `${Math.floor(todaySeconds / 60)} 分钟`;
     $id('focus-today-count').textContent = `${todaySessions.filter((s) => s.status === 'COMPLETED').length} 个`;
     const days = Array.from({ length: 7 }, (_, i) => addDaysStr(today, i - 6));
     const values = days.map((date) => Math.round(feature.sessions.filter((s) => s.focusDate === date).reduce((sum, s) => sum + s.actualDurationSeconds, 0) / 60));

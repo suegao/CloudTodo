@@ -66,7 +66,7 @@ public class FocusSessionService {
                 .endedAt(toUtc(req.endedAt()))
                 .plannedDurationSeconds(req.plannedDurationSeconds())
                 .actualDurationSeconds(req.actualDurationSeconds())
-                .status(req.status())
+                .focusStatus(req.status())
                 .deleted(false)
                 .build());
         return mapper.toDto(session);

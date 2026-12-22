@@ -39,7 +39,7 @@ public class FocusHabitMapper {
         return new FocusSessionDto(session.getId(), session.getTask() == null ? null : session.getTask().getId(),
                 session.getTaskTitle(), session.getFocusDate(), toInstant(session.getStartedAt()),
                 toInstant(session.getEndedAt()), session.getPlannedDurationSeconds(),
-                session.getActualDurationSeconds(), session.getStatus(), Boolean.TRUE.equals(session.getDeleted()),
+                session.getActualDurationSeconds(), session.getFocusStatus(), Boolean.TRUE.equals(session.getDeleted()),
                 toInstant(session.getCreateTime()), toInstant(session.getUpdateTime()));
     }
 }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
@@ -46,21 +48,42 @@ import com.cloudtodo.android.ui.screens.MainScreen
 import com.cloudtodo.android.ui.screens.SettingsScreen
 import com.cloudtodo.android.ui.screens.TaskDetailScreen
 import com.cloudtodo.android.ui.theme.CloudTodoTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** 默认无待消费的导航请求；仅在预览/测试等直接调用 CloudTodoApp 时使用。 */
+private val NoOpenFocusRequest = MutableStateFlow(0)
 
 class MainActivity : ComponentActivity() {
+
+    /** 点通知打开专注页：用自增计数承载，onCreate 与 onNewIntent 都能触发一次性导航。 */
+    private val openFocusRequests = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         val initialTaskId = intent.getStringExtra(com.cloudtodo.android.reminder.ReminderReceiver.Companion.EXTRA_TASK_ID)
-        val initialOpenFocus = intent.getBooleanExtra(FocusTimerService.EXTRA_OPEN_FOCUS, false)
+        if (intent.getBooleanExtra(FocusTimerService.EXTRA_OPEN_FOCUS, false)) {
+            openFocusRequests.value += 1
+        }
         setContent {
             val appearance by ServiceLocator.settings.appearance.collectAsState(initial = com.cloudtodo.android.data.prefs.AppearanceMode.SYSTEM)
             val fontScale by ServiceLocator.settings.fontScale.collectAsState(initial = 1f)
             CloudTodoTheme(appearance = appearance, fontScale = fontScale) {
-                CloudTodoApp(initialTaskId = initialTaskId, initialOpenFocus = initialOpenFocus)
+                CloudTodoApp(initialTaskId = initialTaskId, openFocusRequests = openFocusRequests)
             }
+        }
+    }
+
+    /**
+     * 通知栏 intent 带的是 SINGLE_TOP|CLEAR_TOP：Activity 已在前台时系统只走这里，
+     * 不重写该方法会导致「点通知打不开专注页」。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(FocusTimerService.EXTRA_OPEN_FOCUS, false)) {
+            openFocusRequests.value += 1
         }
     }
 
@@ -85,7 +108,10 @@ private fun Context.findActivity(): Activity? {
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
-fun CloudTodoApp(initialTaskId: String? = null, initialOpenFocus: Boolean = false) {
+fun CloudTodoApp(
+    initialTaskId: String? = null,
+    openFocusRequests: MutableStateFlow<Int> = NoOpenFocusRequest,
+) {
     val viewModel: MainViewModel = viewModel()
     val loginState by viewModel.loginState.collectAsState()
 
@@ -124,15 +150,24 @@ fun CloudTodoApp(initialTaskId: String? = null, initialOpenFocus: Boolean = fals
                     }
                 }
             }
-            LaunchedEffect(initialOpenFocus) {
-                if (initialOpenFocus) {
+            // 点通知打开专注页：计数自增触发一次，消费后归零，避免下次登录重复跳转
+            val openFocusCount by openFocusRequests.collectAsState()
+            LaunchedEffect(openFocusCount) {
+                if (openFocusCount > 0) {
                     viewModel.setSection(AppSection.FOCUS)
                     if (layout.paneMode == PaneMode.Single) navController.navigate("focus")
+                    openFocusRequests.value = 0
                 }
             }
 
             if (layout.paneMode == PaneMode.Single) {
                 // 紧凑屏：单栏 + 整屏详情（原有行为）
+                // 系统返回键只 pop 导航栈、不会回调 FocusScreen/HabitScreen 的 onBack，
+                // 因此这里按当前路由把分区同步回任务，避免抽屉高亮残留 / 切到宽屏后又落回专注页。
+                val currentEntry by navController.currentBackStackEntryAsState()
+                LaunchedEffect(currentEntry?.destination?.route) {
+                    if (currentEntry?.destination?.route == "main") viewModel.setSection(AppSection.TASKS)
+                }
                 NavHost(navController = navController, startDestination = "main") {
                     composable("main") {
                         MainScreen(

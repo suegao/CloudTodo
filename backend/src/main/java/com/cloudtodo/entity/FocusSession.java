@@ -60,7 +60,8 @@ public class FocusSession extends BaseEntity {
     @Column(name = "actual_duration_seconds", nullable = false)
     private int actualDurationSeconds;
 
+    /** 专注状态；字段名不能叫 status —— BaseEntity 已有同名 Boolean 状态列（del/status 为通用审计位）。 */
     @Enumerated(EnumType.STRING)
     @Column(name = "focus_status", nullable = false, length = 16)
-    private FocusStatus status;
+    private FocusStatus focusStatus;
 }

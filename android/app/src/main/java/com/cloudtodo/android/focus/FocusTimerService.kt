@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.random.Random
@@ -46,6 +48,16 @@ class FocusTimerService : Service() {
     private var tickerJob: Job? = null
     private var noisePlayer: WhiteNoisePlayer? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+
+    /**
+     * 计时器落盘与清空必须互斥：ticker 每秒 saveActive，停止时 clearActive 走 appScope，
+     * 两个协程若并发写 DataStore 可能把已结束的计时器写回去（下次冷启动出现幽灵计时器）。
+     */
+    private val storeMutex = Mutex()
+
+    /** 一旦进入停止/结束流程，后续 persistCurrent 一律作废。 */
+    @Volatile
+    private var stopping = false
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change < 0) {
@@ -80,6 +92,7 @@ class FocusTimerService : Service() {
 
     private fun startFromIntent(intent: Intent) {
         if (timer?.running == true) return
+        stopping = false
         val mode = intent.getStringExtra(EXTRA_MODE) ?: "focus"
         val duration = intent.getIntExtra(EXTRA_DURATION, 25 * 60).coerceIn(60, 7200)
         val now = System.currentTimeMillis()
@@ -104,14 +117,15 @@ class FocusTimerService : Service() {
 
     private fun restore() {
         scope.launch {
+            stopping = false
             val saved = store.activeTimer.first() ?: return@launch
             timer = saved
             publishCurrent()
             updateNotification()
             if (saved.running) {
                 val endAt = saved.endAtMillis ?: System.currentTimeMillis()
-                val remaining = ((endAt - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
-                if (remaining <= 0) complete() else {
+                val remaining = FocusTimerPolicy.remainingSeconds(endAt, System.currentTimeMillis())
+                if (FocusTimerPolicy.isComplete(remaining)) complete() else {
                     timer = saved.copy(remainingSeconds = remaining)
                     publishCurrent()
                     persistCurrent()
@@ -131,9 +145,9 @@ class FocusTimerService : Service() {
                 val current = timer ?: break
                 if (!current.running) break
                 val endAt = current.endAtMillis ?: break
-                val remaining = ((endAt - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
+                val remaining = FocusTimerPolicy.remainingSeconds(endAt, System.currentTimeMillis())
                 timer = current.copy(remainingSeconds = remaining)
-                if (remaining <= 0) {
+                if (FocusTimerPolicy.isComplete(remaining)) {
                     complete()
                     break
                 }
@@ -147,8 +161,11 @@ class FocusTimerService : Service() {
     private fun pause() {
         val current = timer ?: return
         if (!current.running) return
-        val remaining = ((current.endAtMillis ?: System.currentTimeMillis()) - System.currentTimeMillis()) / 1000L
-        timer = current.copy(running = false, remainingSeconds = remaining.toInt().coerceAtLeast(0), endAtMillis = null)
+        val remaining = FocusTimerPolicy.remainingSeconds(
+            current.endAtMillis ?: System.currentTimeMillis(),
+            System.currentTimeMillis(),
+        )
+        timer = current.copy(running = false, remainingSeconds = remaining, endAtMillis = null)
         tickerJob?.cancel()
         stopNoise()
         publishCurrent()
@@ -180,11 +197,11 @@ class FocusTimerService : Service() {
         tickerJob?.cancel()
         stopNoise()
         if (save && current != null && current.mode == "focus") {
-            saveSession(current, if (current.remainingSeconds <= 0) "COMPLETED" else "STOPPED")
+            saveSession(current, if (FocusTimerPolicy.isComplete(current.remainingSeconds)) "COMPLETED" else "STOPPED")
         }
         timer = null
         _state.value = null
-        ServiceLocator.appScope.launch { store.clearActive() }
+        clearActiveTimer()
         stopSelf()
     }
 
@@ -196,14 +213,18 @@ class FocusTimerService : Service() {
         timer = completed
         if (completed.mode == "focus") saveSession(completed, "COMPLETED")
         _state.value = null
-        ServiceLocator.appScope.launch { store.clearActive() }
+        clearActiveTimer()
         showCompletionNotification(if (completed.mode == "focus") "专注完成，已保存记录" else "休息结束")
         stopSelf()
     }
 
     private fun saveSession(current: ActiveFocusTimer, status: String) {
         if (current.mode != "focus") return
-        val actual = if (status == "COMPLETED") current.totalSeconds else (current.totalSeconds - current.remainingSeconds).coerceAtLeast(0)
+        val actual = if (status == "COMPLETED") {
+            current.totalSeconds
+        } else {
+            FocusTimerPolicy.actualSeconds(current.totalSeconds, current.remainingSeconds)
+        }
         if (actual < 1) return
         val startedAt = current.startedAt ?: DateUtils.nowIso()
         ServiceLocator.appScope.launch {
@@ -220,8 +241,22 @@ class FocusTimerService : Service() {
     }
 
     private fun persistCurrent() {
+        if (stopping) return
         val current = timer ?: return
-        scope.launch { store.saveActive(current) }
+        scope.launch {
+            storeMutex.withLock {
+                // 拿到锁后再判一次：停止流程可能已经在排队等锁
+                if (!stopping) store.saveActive(current)
+            }
+        }
+    }
+
+    /** 停止/结束时清空本地活动计时器；与 persistCurrent 共用锁，保证最终落盘状态一定是「已清空」。 */
+    private fun clearActiveTimer() {
+        stopping = true
+        ServiceLocator.appScope.launch {
+            storeMutex.withLock { store.clearActive() }
+        }
     }
 
     private fun publishCurrent() {

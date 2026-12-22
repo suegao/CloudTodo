@@ -226,4 +226,58 @@ class FocusHabitFlowTest extends ApiTestBase {
                 .andExpect(jsonPath("$.habitCheckins[?(@.id == '" + checkinId + "')].completed").value(true))
                 .andExpect(jsonPath("$.focusSessions[?(@.id == '" + sessionId + "')].taskTitle").value("自由专注"));
     }
+
+    /** 客户端不传 id 时必须落到与 Android/Web 相同的确定性 UUID，否则同一天会重复打卡。 */
+    @Test
+    void checkinWithoutIdFallsBackToDeterministicUuid() throws Exception {
+        String habitId = UUID.randomUUID().toString();
+        mockMvc.perform(post("/api/habits")
+                        .header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("id", habitId, "name", "确定性 id 习惯"))))
+                .andExpect(status().isOk());
+
+        LocalDate day = LocalDate.of(2026, 12, 2);
+        String expected = UUID.nameUUIDFromBytes(
+                ("habit:" + habitId + ":" + day).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        mockMvc.perform(put("/api/habits/" + habitId + "/checkins/" + day)
+                        .header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("completed", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(expected));
+    }
+
+    /** 超长字段必须走 conflicts，而不是让整批 push 因数据库列长度报 500（否则客户端 dirty 队列永远清不掉）。 */
+    @Test
+    void syncPushRejectsOversizedHabitNameAndIcon() throws Exception {
+        Instant now = Instant.now();
+        String longNameId = UUID.randomUUID().toString();
+        Map<String, Object> longName = new LinkedHashMap<>();
+        longName.put("id", longNameId);
+        longName.put("name", "长".repeat(200));
+        longName.put("archived", false);
+        longName.put("deleted", false);
+        longName.put("updatedAt", now.toString());
+
+        String longIconId = UUID.randomUUID().toString();
+        Map<String, Object> longIcon = new LinkedHashMap<>();
+        longIcon.put("id", longIconId);
+        longIcon.put("name", "图标过长");
+        longIcon.put("icon", "🌱".repeat(20));
+        longIcon.put("archived", false);
+        longIcon.put("deleted", false);
+        longIcon.put("updatedAt", now.toString());
+
+        mockMvc.perform(post("/api/sync/push")
+                        .header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("habits", List.of(longName, longIcon)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conflicts.length()").value(2))
+                .andExpect(jsonPath("$.conflicts[?(@.id == '" + longNameId + "')].reason")
+                        .value("习惯名称最长 128 字符"))
+                .andExpect(jsonPath("$.conflicts[?(@.id == '" + longIconId + "')].reason")
+                        .value("习惯图标最长 32 字符"));
+    }
 }

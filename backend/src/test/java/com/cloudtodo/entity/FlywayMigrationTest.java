@@ -27,10 +27,21 @@ class FlywayMigrationTest {
     @Test
     void h2SchemaMigratesAndValidates() {
         assertEquals(0, flyway.info().pending().length);
-        assertEquals(1, flyway.info().applied().length);
+        assertEquals(2, flyway.info().applied().length);
         assertEquals(1, jdbcTemplate.queryForObject(
                 "select count(*) from information_schema.columns where table_name='TODO_TASKS' and column_name='PURGED'", Integer.class));
         assertEquals(2, jdbcTemplate.queryForObject(
                 "select count(*) from information_schema.columns where table_name='TODO_TASK_TAG_REL'", Integer.class));
+        // V2：习惯 / 打卡 / 专注记录三张表及打卡唯一约束
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from information_schema.tables where table_name='HABITS'", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from information_schema.tables where table_name='HABIT_CHECKINS'", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from information_schema.tables where table_name='FOCUS_SESSIONS'", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from information_schema.columns where table_name='FOCUS_SESSIONS' and column_name='FOCUS_STATUS'", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from information_schema.indexes where index_name='UK_HABIT_CHECKINS_HABIT_DATE'", Integer.class));
     }
 }

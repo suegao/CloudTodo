@@ -1,5 +1,6 @@
 package com.cloudtodo.android.ui.adaptive
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,8 @@ fun AdaptiveHome(
         return
     }
     if (state.section != AppSection.TASKS) {
+        // 宽屏没有返回栈：系统返回键接管为「回到任务」，否则会直接退出应用。
+        BackHandler { viewModel.setSection(AppSection.TASKS) }
         val featureContent: @Composable (Modifier) -> Unit = { paneModifier ->
             when (state.section) {
                 AppSection.FOCUS -> FocusScreen(viewModel, onBack = { viewModel.setSection(AppSection.TASKS) }, modifier = paneModifier)

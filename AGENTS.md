@@ -27,7 +27,7 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTe
 - `android/app/src/main/java/com/cloudtodo/android/`：手工 DI（`ServiceLocator` 单例容器），改服务器地址靠 `rebuildApi()` 重建 Retrofit。
 - `android/.../ui/adaptive/`：折叠屏 / 平板宽屏自适应布局。`AdaptiveLayoutPolicy` 是**纯函数**决策层（宽度类 + 铰链 → 布局形态，有 JVM 单测）；`FoldState` 把 `androidx.window` 的 `FoldingFeature` 收敛成纯数据类；`AdaptiveHome` 是宽屏根布局（rail + 列表 pane + 详情 pane）；`AdaptiveNavigationRail` 是常驻导航栏。
 - `android/.../ui/screens/`：紧凑屏入口（`MainScreen` / `TaskDetailScreen`）。宽屏复用其中的 `TaskListPane` / `TaskDetailPane`——**改这两个界面前先确认紧凑屏路径不受影响**。
-- `docs/`：`API.md`（REST 全量文档）、`MCP.md`（MCP 工具参数与客户端配置）、两份竞品对比（含路线图）。
+- `docs/`：`API.md`（REST 全量文档）、`MCP.md`（MCP 工具参数与客户端配置）、`ANDROID-FOREGROUND-SERVICE.md`（前台服务类型与 Google Play 申报）、两份竞品对比（含路线图）。
 - `docs/prototype/web/`：Web 端 UI 原型（纯静态零依赖，双击 `index.html` 预览，内置模拟数据）；结构/样式/交互与 `static/` 一一对应，见 `docs/prototype/README.md`。
 - `docs/prototype/android/`：Android 端 UI 原型（含「📱 折叠屏」宽屏形态）。
 
@@ -48,6 +48,7 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTe
 - **Android 布局有两套路径**：`MainActivity.CloudTodoApp` 按窗口宽度类分流 —— Compact 走 `NavHost`（`main` / `detail/{taskId}`，整屏切换），Medium/Expanded 走 `AdaptiveHome`（双栏）。两条路径共用 `TaskListPane` / `TaskDetailPane`，但**只有紧凑屏路径有返回栈**；改导航时两条都要看。
 - **宽屏下 `TaskDetailPane` 的 `task == null` 不返回**，而是渲染空状态；紧凑屏的 `TaskDetailScreen` 仍走 `onBack()` 返回。这是有意区分，不要合并。
 - **本机没有模拟器 / KVM**，Android 视觉验收只能靠编译 + JVM 单测 + 原型预览，真机效果需用户侧确认。
+- **Android 前台服务类型牵涉 Google Play 审核**：番茄钟/白噪音服务声明为 `specialUse`（清单 4 处声明缺一不可），上架 Play 需在控制台申报 `Foreground service types`，sideload/内部分发不受影响；规则、申报文案与替代方案见 `docs/ANDROID-FOREGROUND-SERVICE.md`。
 - **H2 模式的数据库路径是相对 CWD 的**（`./data/cloudtodo-db`，仅 `SPRING_PROFILES_ACTIVE=h2` 时使用）：本工作区的运行数据在仓库根 `data/`（已 gitignore，含 H2 文件库和 `uploads/` 附件）；从 `backend/` 目录直接启动会另建一份库。勿提交任何 `*.db` / `data/` 产物。
 - **MCP 文档端口与本地默认不一致**：`docs/MCP.md` 示例用 8087（部署环境覆盖值），仓库 `application.yml` 默认是 8080；以 `application.yml` / 实际环境为准。
 - **README 目录树与实际有出入**（如 Android `data/` 各子包描述），以磁盘与 git 实际文件为准。

@@ -16,7 +16,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 双 ID、物理列、布尔类型与关联类型的基础规范校验。 */
 class SchemaConventionTest {
     private static final List<Class<? extends BaseEntity>> ENTITIES = List.of(
-            User.class, Folder.class, TodoList.class, Tag.class, TodoTask.class, TaskStep.class, Attachment.class, ApiKey.class);
+            User.class, Folder.class, TodoList.class, Tag.class, TodoTask.class, TaskStep.class, Attachment.class, ApiKey.class,
+            Habit.class, HabitCheckin.class, FocusSession.class);
 
     @Test
     void baseColumnsAndTypesFollowConvention() throws Exception {

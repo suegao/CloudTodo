@@ -114,7 +114,7 @@ Web 端侧边栏「🔑 API Key 管理」提供可视化操作，对应接口如
 | GET | `/api/habits/{id}/checkins` | 该习惯全部未删除打卡记录 |
 | PUT | `/api/habits/{id}/checkins/{date}` | 幂等设置某天打卡 `{id?, completed}`；`date=YYYY-MM-DD` |
 
-习惯字段：`{id, name, icon, color, archived, deleted, createdAt, updatedAt}`。颜色仅允许 `null`/空字符串/`#RGB`/`#RRGGBB`。
+习惯字段：`{id, name, icon, color, archived, deleted, createdAt, updatedAt}`。颜色仅允许 `null`/空字符串/`#RGB`/`#RRGGBB`；`name` 1–128 字符、`icon` 最长 32 字符（REST 与 sync 一致，超限在 sync 中进 `conflicts`，不会让整批 push 失败）。
 
 打卡字段：`{id, habitId, checkinDate, completed, checkedAt, deleted, createdAt, updatedAt}`。同一习惯同一天只有一条记录；取消打卡将 `completed=false`、`checkedAt=null`，不物理删除。服务端在未传 `id` 时按 `habit:<habitId>:<yyyy-MM-dd>` 生成确定性 UUID，客户端可使用相同算法避免离线重复。已归档习惯不能新增打卡。
 

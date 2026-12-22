@@ -446,8 +446,22 @@ public class SyncService {
                 conflicts.add(new SyncDtos.ConflictItem("habit", String.valueOf(u.id()), "参数不完整"));
                 continue;
             }
+            // 与 REST 的 @NotBlank/@Size 对齐：sync 也必须拦住超长值，
+            // 否则整批 push 会因数据库列长度报错返回 500，客户端的 dirty 队列会一直重试却永远同步不上去。
+            String name = null;
+            String icon = null;
             String color = null;
             if (!u.deleted()) {
+                name = u.name().trim();
+                if (name.length() > 128) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit", u.id(), "习惯名称最长 128 字符"));
+                    continue;
+                }
+                icon = u.icon() == null ? null : u.icon().trim();
+                if (icon != null && icon.length() > 32) {
+                    conflicts.add(new SyncDtos.ConflictItem("habit", u.id(), "习惯图标最长 32 字符"));
+                    continue;
+                }
                 try {
                     color = HabitDto.validateColor(u.color());
                 } catch (IllegalArgumentException e) {
@@ -470,16 +484,16 @@ public class SyncService {
                     habit.setDeleted(true);
                 } else {
                     habit.setDeleted(false);
-                    habit.setName(u.name().trim());
-                    habit.setIcon(u.icon());
+                    habit.setName(name);
+                    habit.setIcon(icon);
                     habit.setColor(color);
                     habit.setArchived(u.archived());
                 }
                 habitRepository.save(habit);
             } else {
                 habitRepository.save(Habit.builder()
-                        .externalId(u.id()).user(user).name(safeName(u.name()))
-                        .icon(u.icon()).color(color).archived(u.archived()).deleted(u.deleted()).build());
+                        .externalId(u.id()).user(user).name(safeName(name))
+                        .icon(icon).color(color).archived(u.archived()).deleted(u.deleted()).build());
             }
         }
 
@@ -600,7 +614,7 @@ public class SyncService {
                 session.setEndedAt(toUtc(u.endedAt()));
                 session.setPlannedDurationSeconds(u.plannedDurationSeconds());
                 session.setActualDurationSeconds(u.actualDurationSeconds());
-                session.setStatus(status);
+                session.setFocusStatus(status);
                 session.setDeleted(false);
                 focusSessionRepository.save(session);
             } else {
@@ -608,7 +622,7 @@ public class SyncService {
                         .externalId(u.id()).user(user).task(taskRef).taskTitle(taskTitle)
                         .focusDate(u.focusDate()).startedAt(toUtc(u.startedAt())).endedAt(toUtc(u.endedAt()))
                         .plannedDurationSeconds(u.plannedDurationSeconds())
-                        .actualDurationSeconds(u.actualDurationSeconds()).status(status).deleted(false).build());
+                        .actualDurationSeconds(u.actualDurationSeconds()).focusStatus(status).deleted(false).build());
             }
         }
 
