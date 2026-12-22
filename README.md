@@ -167,11 +167,11 @@ cd android
 
 ## MCP 接入（AI Agent）
 
-后端内置 MCP（Model Context Protocol）服务端，AI Agent 可接入并**读取/创建任务、清单、分组，查看任务详情**：
+后端内置 MCP（Model Context Protocol）服务端，AI Agent 可接入并**读取/创建任务、清单、分组，查看任务详情；管理每日习惯与打卡；查询专注记录与专注统计**：
 
 - 端点：`POST http://localhost:8087/mcp`（Streamable HTTP，JSON-RPC 2.0）
 - 鉴权：`Authorization: Bearer <API Key>`（Web 端侧边栏「🔑 API Key 管理」生成，长期有效、可吊销、仅限 MCP；也支持登录 JWT）
-- 7 个工具：`list_folders` / `create_folder` / `list_lists` / `create_list` / `list_tasks` / `get_task` / `create_task`
+- 14 个工具：任务类 `list_folders` / `create_folder` / `list_lists` / `create_list` / `list_tasks` / `get_task` / `create_task`；习惯专注类 `list_habits` / `list_habit_checkins` / `create_habit` / `checkin_habit` / `update_habit` / `list_focus_sessions` / `focus_summary`
 
 ```bash
 # Claude Code 接入示例

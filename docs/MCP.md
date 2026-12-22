@@ -1,6 +1,6 @@
 # CloudTodo MCP 接入指南
 
-CloudTodo 后端内置 [MCP](https://modelcontextprotocol.io/)（Model Context Protocol）服务端，AI Agent（Claude Code、Cline、Cherry Studio 等）可通过标准 MCP 客户端接入，**读取和创建任务、清单、分组，查看任务详情**。
+CloudTodo 后端内置 [MCP](https://modelcontextprotocol.io/)（Model Context Protocol）服务端，AI Agent（Claude Code、Cline、Cherry Studio 等）可通过标准 MCP 客户端接入，**读取和创建任务、清单、分组，查看任务详情；管理每日习惯与打卡；查询专注记录与专注统计**。
 
 - 协议版本：`2025-06-18`
 - 传输：Streamable HTTP（单一端点，`POST` 收发 JSON-RPC 2.0，响应 `application/json`）
@@ -71,9 +71,23 @@ curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
   -H "Mcp-Session-Id: $SESSION" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_tasks","arguments":{"view":"all"}}}'
+
+# 6) 建习惯 + 今天打卡
+curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
+  -H "Mcp-Session-Id: $SESSION" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"create_habit","arguments":{"name":"阅读 20 分钟","icon":"📚","color":"#3b6fd4"}}}'
+
+curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
+  -H "Mcp-Session-Id: $SESSION" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"checkin_habit","arguments":{"habitId":"<上一步返回的 id>"}}}'
+
+# 7) 专注统计（近 7 天，默认截止服务器当天）
+curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
+  -H "Mcp-Session-Id: $SESSION" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"focus_summary","arguments":{"days":7}}}'
 ```
 
-## 工具清单（7 个）
+## 工具清单（14 个）
 
 所有工具返回 JSON 文本（`content[0].text` 内为 JSON 字符串）。失败时返回 `isError:true` 与错误说明，不会断开会话。
 
@@ -98,6 +112,22 @@ curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 
 任务字段与 REST API 完全一致，详见 [API.md](API.md)。
 
+### 习惯与专注（7 个）
+
+| 工具 | 参数 | 说明 |
+|---|---|---|
+| `list_habits` | `includeArchived?` | 习惯列表（id、名称、图标、颜色、归档状态）。默认不含已归档 |
+| `list_habit_checkins` | `habitId?`、`from?`、`to?`、`completedOnly?` | 打卡记录（仅未删除）。`habitId` 不传 = 全部习惯；`from`/`to` 为 `YYYY-MM-DD` 闭区间；`completedOnly=true` 只看已打卡的日期 |
+| `list_focus_sessions` | `from`（必填）、`to`（必填）、`taskId?` | 已结束的专注记录：任务标题快照、计划/实际时长（秒）、状态 `COMPLETED`/`STOPPED` |
+| `create_habit` | `name`（必填，≤128）、`icon?`（≤32）、`color?` | 创建习惯，`id` 由服务端生成，返回新习惯（`id` 可用于 `checkin_habit`） |
+| `checkin_habit` | `habitId`（必填）、`date?`、`completed?` | 打卡/取消打卡。`date` 不传 = **服务器时区当天**；`completed` 默认 `true`，传 `false` 表示取消当天打卡。同一习惯同一天只有一条记录（幂等）；已归档习惯不能打卡 |
+| `update_habit` | `habitId`（必填）、`name`（必填）、`icon?`、`color?`、`archived?` | 更新习惯。**未传的字段保持原值**（与 REST 的 PUT 全量覆盖不同，避免 Agent 只改归档状态时清空图标/颜色）；`archived=true` 归档、`false` 恢复 |
+| `focus_summary` | `days?`（默认 7，1–90）、`endDate?` | 今日专注分钟/完成番茄 + 近 N 天逐日明细。分钟按「实际秒数 / 60 向下取整」；完成番茄只计 `COMPLETED` |
+
+习惯字段与 REST `/api/habits` 一致（`{id, name, icon, color, archived, deleted, createdAt, updatedAt}`），专注记录与 `/api/focus/sessions` 一致，详见 [API.md](API.md)。
+
+> `focus_summary` 的 `todayMinutes`/`todayCompleted` 始终是**服务器当天**的真实值（即使 `endDate` 指向历史区间）；跨时区使用时请显式传 `endDate`/`date`。
+
 ## 协议行为
 
 | 场景 | 行为 |
@@ -111,9 +141,11 @@ curl -s -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 | 错误码 | JSON-RPC：`-32700` 解析失败、`-32600` 非法请求、`-32601` 方法不存在、`-32602` 参数/工具不存在、`-32603` 内部错误 |
 | 未登录 | 无 `Authorization` 头返回 401（与 REST API 相同的报文格式） |
 
-## 当前限制（v1）
+## 当前限制（v1.1）
 
-- 仅读取 + 创建；`update_task`/`complete_task`/`delete_task` 等写操作尚未开放（服务端能力已具备，后续版本按同一模式追加）。
+- 任务：仅读取 + 创建；`update_task`/`complete_task`/`delete_task` 等写操作尚未开放（服务端能力已具备，后续版本按同一模式追加）。
+- 习惯：已开放读取、创建、更新（含归档/恢复）与打卡；暂不提供删除习惯（归档即终态）。
+- 专注：只读已结束记录与统计。活动计时器按设计只在客户端本地运行，服务端没有「正在计时」的状态，因此不提供 `start_focus`/`stop_focus`。
 - 不含附件上传/下载工具（附件仍走 REST 接口）。
 - 不含 OAuth：凭据支持 API Key（推荐，无过期）或登录 JWT（30 天过期后需重新登录更新 header）。
 - 会话仅存内存，服务重启后客户端需重新 `initialize`（MCP 客户端会自动处理）。

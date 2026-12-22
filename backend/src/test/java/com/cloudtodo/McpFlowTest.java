@@ -10,8 +10,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -61,17 +66,19 @@ class McpFlowTest extends ApiTestBase {
     }
 
     @Test
-    void toolsList_returnsAllSevenTools() throws Exception {
+    void toolsList_returnsAllFourteenTools() throws Exception {
         String token = registerAndLogin();
         String session = initialize(token);
         JsonNode tools = rpcResponse(token, session,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").path("result").path("tools");
-        Assertions.assertEquals(7, tools.size());
+        Assertions.assertEquals(14, tools.size());
         List<String> names = new ArrayList<>();
         tools.forEach(t -> names.add(t.path("name").asText()));
         Assertions.assertTrue(names.containsAll(List.of(
                 "list_folders", "create_folder", "list_lists", "create_list",
-                "list_tasks", "get_task", "create_task")));
+                "list_tasks", "get_task", "create_task",
+                "list_habits", "list_habit_checkins", "list_focus_sessions",
+                "create_habit", "checkin_habit", "update_habit", "focus_summary")));
         // 每个工具都应有 description 与 inputSchema
         tools.forEach(t -> {
             Assertions.assertFalse(t.path("description").asText().isEmpty());
@@ -326,6 +333,153 @@ class McpFlowTest extends ApiTestBase {
                 {"jsonrpc":"2.0","id":51,"method":"tools/call","params":{
                 "name":"list_tasks","arguments":{"view":"all"}}}""");
         Assertions.assertEquals(0, readTree(textOf(resp)).size());
+    }
+
+    // ==================== 习惯 / 专注 ====================
+
+    @Test
+    void habitsAndCheckins_fullFlow() throws Exception {
+        String token = registerAndLogin();
+        String session = initialize(token);
+
+        // 创建习惯（不传 id，由服务端生成）
+        JsonNode habit = toolResult(token, session, """
+                {"jsonrpc":"2.0","id":60,"method":"tools/call","params":{
+                "name":"create_habit","arguments":{"name":"MCP 阅读","icon":"📚","color":"#3b6fd4"}}}""");
+        String habitId = habit.path("id").asText();
+        Assertions.assertFalse(habitId.isEmpty());
+        Assertions.assertEquals("MCP 阅读", habit.path("name").asText());
+        Assertions.assertFalse(habit.path("archived").asBoolean());
+
+        Assertions.assertEquals(1, toolResult(token, session, """
+                {"jsonrpc":"2.0","id":61,"method":"tools/call","params":{"name":"list_habits","arguments":{}}}""").size());
+
+        // 打卡（显式传日期，避免依赖服务器时区）
+        JsonNode checkin = toolResult(token, session, """
+                {"jsonrpc":"2.0","id":62,"method":"tools/call","params":{
+                "name":"checkin_habit","arguments":{"habitId":"%s","date":"2026-12-02"}}}"""
+                .formatted(habitId));
+        Assertions.assertTrue(checkin.path("completed").asBoolean());
+        Assertions.assertEquals("2026-12-02", checkin.path("checkinDate").asText());
+
+        // 同一天重复打卡幂等：仍只有一条
+        toolResult(token, session, """
+                {"jsonrpc":"2.0","id":63,"method":"tools/call","params":{
+                "name":"checkin_habit","arguments":{"habitId":"%s","date":"2026-12-02"}}}"""
+                .formatted(habitId));
+        JsonNode checkins = toolResult(token, session, """
+                {"jsonrpc":"2.0","id":64,"method":"tools/call","params":{
+                "name":"list_habit_checkins","arguments":{"habitId":"%s","completedOnly":true}}}"""
+                .formatted(habitId));
+        Assertions.assertEquals(1, checkins.size());
+        Assertions.assertEquals("2026-12-02", checkins.path(0).path("checkinDate").asText());
+
+        // 归档：默认列表隐藏，includeArchived 可见；未传的 icon 保持原值
+        JsonNode archived = toolResult(token, session, """
+                {"jsonrpc":"2.0","id":65,"method":"tools/call","params":{
+                "name":"update_habit","arguments":{"habitId":"%s","name":"MCP 阅读","archived":true}}}"""
+                .formatted(habitId));
+        Assertions.assertTrue(archived.path("archived").asBoolean());
+        Assertions.assertEquals("📚", archived.path("icon").asText());
+        Assertions.assertEquals("#3b6fd4", archived.path("color").asText());
+        Assertions.assertEquals(0, toolResult(token, session, """
+                {"jsonrpc":"2.0","id":66,"method":"tools/call","params":{"name":"list_habits","arguments":{}}}""").size());
+        Assertions.assertEquals(1, toolResult(token, session, """
+                {"jsonrpc":"2.0","id":67,"method":"tools/call","params":{
+                "name":"list_habits","arguments":{"includeArchived":true}}}""").size());
+
+        // 已归档习惯不能新增打卡
+        JsonNode resp = rpcResponse(token, session, """
+                {"jsonrpc":"2.0","id":68,"method":"tools/call","params":{
+                "name":"checkin_habit","arguments":{"habitId":"%s","date":"2026-12-03"}}}"""
+                .formatted(habitId));
+        Assertions.assertTrue(resp.path("result").path("isError").asBoolean());
+        Assertions.assertTrue(textOf(resp).contains("归档"), textOf(resp));
+    }
+
+    @Test
+    void focusSessionsAndSummary_fullFlow() throws Exception {
+        String token = registerAndLogin();
+        String session = initialize(token);
+        LocalDate day = LocalDate.of(2026, 12, 2);
+        Instant now = Instant.now();
+
+        // 经 REST 写入两条记录：自然完成 25 分钟 + 提前结束 10 分钟
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("focusDate", day.toString());
+        body.put("startedAt", now.minusSeconds(1500).toString());
+        body.put("endedAt", now.toString());
+        body.put("plannedDurationSeconds", 1500);
+        body.put("actualDurationSeconds", 1500);
+        body.put("status", "COMPLETED");
+        body.put("id", UUID.randomUUID().toString());
+        mockMvc.perform(post("/api/focus/sessions")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        body.put("id", UUID.randomUUID().toString());
+        body.put("actualDurationSeconds", 600);
+        body.put("status", "STOPPED");
+        mockMvc.perform(post("/api/focus/sessions")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk());
+
+        JsonNode sessions = toolResult(token, session, """
+                {"jsonrpc":"2.0","id":70,"method":"tools/call","params":{
+                "name":"list_focus_sessions","arguments":{"from":"2026-12-02","to":"2026-12-02"}}}""");
+        Assertions.assertEquals(2, sessions.size());
+        Assertions.assertEquals("自由专注", sessions.path(0).path("taskTitle").asText());
+
+        JsonNode summary = toolResult(token, session, """
+                {"jsonrpc":"2.0","id":71,"method":"tools/call","params":{
+                "name":"focus_summary","arguments":{"days":7,"endDate":"2026-12-02"}}}""");
+        Assertions.assertEquals(7, summary.path("daily").size());
+        Assertions.assertEquals(35, summary.path("rangeMinutes").asInt());
+        Assertions.assertEquals(1, summary.path("rangeCompleted").asInt());
+        JsonNode last = summary.path("daily").path(6);
+        Assertions.assertEquals("2026-12-02", last.path("date").asText());
+        Assertions.assertEquals(35, last.path("minutes").asInt());
+        Assertions.assertEquals(1, last.path("completedCount").asInt());
+    }
+
+    @Test
+    void habitsAreIsolatedBetweenUsers() throws Exception {
+        String tokenA = registerAndLogin();
+        String sessionA = initialize(tokenA);
+        String habitId = toolResult(tokenA, sessionA, """
+                {"jsonrpc":"2.0","id":80,"method":"tools/call","params":{
+                "name":"create_habit","arguments":{"name":"用户A的习惯"}}}""").path("id").asText();
+
+        String tokenB = registerAndLogin();
+        String sessionB = initialize(tokenB);
+        Assertions.assertEquals(0, toolResult(tokenB, sessionB, """
+                {"jsonrpc":"2.0","id":81,"method":"tools/call","params":{"name":"list_habits","arguments":{}}}""").size());
+        JsonNode resp = rpcResponse(tokenB, sessionB, """
+                {"jsonrpc":"2.0","id":82,"method":"tools/call","params":{
+                "name":"checkin_habit","arguments":{"habitId":"%s"}}}""".formatted(habitId));
+        Assertions.assertTrue(resp.path("result").path("isError").asBoolean());
+    }
+
+    @Test
+    void dateArguments_areValidated() throws Exception {
+        String token = registerAndLogin();
+        String session = initialize(token);
+        // list_focus_sessions 缺 from/to
+        JsonNode missing = rpcResponse(token, session, """
+                {"jsonrpc":"2.0","id":90,"method":"tools/call","params":{
+                "name":"list_focus_sessions","arguments":{}}}""");
+        Assertions.assertTrue(missing.path("result").path("isError").asBoolean());
+        Assertions.assertTrue(textOf(missing).contains("from"), textOf(missing));
+
+        // 日期格式非法：应为可读错误而不是 500
+        JsonNode badFormat = rpcResponse(token, session, """
+                {"jsonrpc":"2.0","id":91,"method":"tools/call","params":{
+                "name":"list_habit_checkins","arguments":{"from":"2026/12/02"}}}""");
+        Assertions.assertTrue(badFormat.path("result").path("isError").asBoolean());
+        Assertions.assertTrue(textOf(badFormat).contains("YYYY-MM-DD"), textOf(badFormat));
     }
 
     // ==================== 辅助 ====================

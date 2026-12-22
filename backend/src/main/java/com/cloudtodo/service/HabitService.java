@@ -82,6 +82,24 @@ public class HabitService {
                 .stream().map(mapper::toDto).toList();
     }
 
+    /**
+     * 按习惯/日期区间检索未删除打卡（MCP 工具与统计复用）。
+     * habitId 为空表示当前用户全部习惯；from/to 为空表示不限区间；completedOnly=true 只返回已打卡的日期。
+     */
+    @Transactional(readOnly = true)
+    public List<HabitCheckinDto> listCheckins(String habitId, LocalDate from, LocalDate to, boolean completedOnly) {
+        User user = currentUserService.get();
+        if (habitId != null) {
+            // 归属校验：不存在或不属于当前用户时直接 404，避免越权读别人的打卡
+            getOwned(habitId);
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("日期区间不合法");
+        }
+        return checkinRepository.searchForUser(user.getIdInternal(), habitId, from, to, completedOnly)
+                .stream().map(mapper::toDto).toList();
+    }
+
     /** 幂等设置某一天的打卡状态；同一习惯同一天只保留一条记录。 */
     @Transactional
     public HabitCheckinDto setCheckin(String habitId, LocalDate date, HabitCheckinDto.CheckinRequest req) {

@@ -153,7 +153,8 @@ public class McpController {
         result.put("protocolVersion", PROTOCOL_VERSION);
         result.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
         result.put("serverInfo", Map.of("name", "cloudtodo-mcp", "version", "1.0.0"));
-        result.put("instructions", "CloudTodo 待办应用：可读取/创建任务、清单、分组，查看任务详情。数据按当前登录用户隔离。");
+        result.put("instructions", "CloudTodo 待办应用：可读取/创建任务、清单、分组，查看任务详情；"
+                + "可读取/创建/更新每日习惯、打卡与取消打卡；可查询专注记录与专注统计。数据按当前登录用户隔离。");
         log.info("MCP 握手完成 userId={} sessionId={}", user.getId(), session);
         return ResponseEntity.ok()
                 .header(SESSION_HEADER, session)
