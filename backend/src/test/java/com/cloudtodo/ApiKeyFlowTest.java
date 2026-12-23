@@ -37,7 +37,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void create_returnsFullKeyOnlyOnce() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         CreatedKey created = createKeyFull(token, "Claude Code");
         Assertions.assertTrue(created.key().startsWith("ctk_"), "key 应以 ctk_ 开头");
         Assertions.assertTrue(created.key().length() > 40, "key 应为高熵随机串");
@@ -55,7 +55,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void create_blankName_badRequest() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         mockMvc.perform(post("/api/keys")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -65,8 +65,8 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void list_isolatedByUser() throws Exception {
-        String tokenA = registerAndLogin();
-        String tokenB = registerAndLogin();
+        String tokenA = registerProAndLogin();
+        String tokenB = registerProAndLogin();
         createKey(tokenA, "A 的 Key");
         createKey(tokenB, "B 的 Key 1");
         createKey(tokenB, "B 的 Key 2");
@@ -81,7 +81,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void create_eleventhKey_conflict() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         for (int i = 1; i <= 10; i++) {
             createKey(token, "Key " + i);
         }
@@ -96,7 +96,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void mcp_fullFlow_withBearerApiKey() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String key = createKey(token, "MCP测试");
         String session = initialize(key);
 
@@ -118,7 +118,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void mcp_withXApiKeyHeader() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String key = createKey(token, "X-Api-Key 客户端");
         MvcResult result = mockMvc.perform(post("/mcp")
                         .header("X-Api-Key", key)
@@ -143,7 +143,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void apiKey_rejectedOnRestEndpoints() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String key = createKey(token, "越权测试");
         mockMvc.perform(get("/api/tasks").header("Authorization", "Bearer " + key))
                 .andExpect(status().isForbidden())
@@ -157,7 +157,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void revokedKey_mcpRejectedImmediately() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         CreatedKey created = createKeyFull(token, "待吊销");
         String session = initialize(created.key());
         mockMvc.perform(delete("/api/keys/" + created.id())
@@ -181,7 +181,7 @@ class ApiKeyFlowTest extends ApiTestBase {
 
     @Test
     void revoke_otherUsersKey_notFound() throws Exception {
-        String tokenA = registerAndLogin();
+        String tokenA = registerProAndLogin();
         CreatedKey keyA = createKeyFull(tokenA, "A 的 Key");
         String tokenB = registerAndLogin();
         mockMvc.perform(delete("/api/keys/" + keyA.id())

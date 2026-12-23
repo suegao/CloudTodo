@@ -27,6 +27,22 @@ storage:
   local:
     root-path: ${java.io.tmpdir}/cloudtodo-test-uploads
 
+cloudtodo:
+  deploy-mode: saas
+  commercial:
+    free-storage-quota-bytes: 104857600
+  admin:
+    jwt:
+      secret: test-admin-secret-key-for-unit-tests-only-9876543210fedcba
+      expire-hours: 24
+      issuer: cloudtodo-admin
+    init:
+      username: admin
+      password: AdminTest123!
+  payment:
+    vibepay:
+      enabled: false
+
 logging:
   level:
     com.cloudtodo: WARN

@@ -66,9 +66,15 @@ const els = {
   btnLandingCta: $('btn-landing-cta'), btnLandingLoginHero: $('btn-landing-login-hero'),
   settingsUserName: $('settings-user-name'), settingsUserEmail: $('settings-user-email'),
   settingsTabAppearance: $('settings-tab-appearance'), settingsTabNotifications: $('settings-tab-notifications'),
-  settingsTabAccount: $('settings-tab-account'), settingsTabApikey: $('settings-tab-apikey'), settingsTabAbout: $('settings-tab-about'),
+  settingsTabAccount: $('settings-tab-account'), settingsTabApikey: $('settings-tab-apikey'), settingsTabBilling: $('settings-tab-billing'), settingsTabAbout: $('settings-tab-about'),
   settingsPanelAppearance: $('settings-panel-appearance'), settingsPanelNotifications: $('settings-panel-notifications'),
-  settingsPanelAccount: $('settings-panel-account'), settingsPanelApikey: $('settings-panel-apikey'), settingsPanelAbout: $('settings-panel-about'),
+  settingsPanelAccount: $('settings-panel-account'), settingsPanelApikey: $('settings-panel-apikey'), settingsPanelBilling: $('settings-panel-billing'), settingsPanelAbout: $('settings-panel-about'),
+  apikeyProBanner: $('apikey-pro-banner'), btnApikeyGotoBilling: $('btn-apikey-goto-billing'),
+  billingPlanName: $('billing-plan-name'), billingPlanBadge: $('billing-plan-badge'), billingPlanMeta: $('billing-plan-meta'),
+  billingStorageText: $('billing-storage-text'), billingStoragePct: $('billing-storage-pct'),
+  billingStorageBar: $('billing-storage-bar'), billingStorageWarn: $('billing-storage-warn'),
+  billingRedeemInput: $('billing-redeem-input'), billingRedeemBtn: $('billing-redeem-btn'),
+  billingProducts: $('billing-products'), billingLicenses: $('billing-licenses'),
   settingsThemeChoices: $('settings-theme-choices'), settingsFontChoices: $('settings-font-choices'),
   settingsSyncStatus: $('settings-sync-status'), settingsAutoSync: $('settings-auto-sync'), btnSettingsSync: $('btn-settings-sync'),
   btnTestNotify: $('btn-test-notify'), notifySound: $('notify-sound'), notifySummary: $('notify-summary'),
@@ -440,6 +446,7 @@ async function api(path, opts = {}) {
   if (!resp.ok) {
     const err = new Error(data.message || ('请求失败 ' + resp.status));
     err.status = resp.status;
+    err.code = data.code || null;
     throw err;
   }
   return data;
@@ -2246,7 +2253,13 @@ async function uploadFiles(taskId, files) {
       const fd = new FormData();
       fd.append('file', file);
       await api(`/api/tasks/${taskId}/attachments`, { method: 'POST', body: fd });
-    } catch (e) { toast(`上传 ${file.name} 失败: ${e.message}`, 'error'); }
+    } catch (e) {
+      if (e.code === 'STORAGE_QUOTA_EXCEEDED') {
+        toast(`存储空间已满: ${e.message}（可删除旧附件或前往设置-会员与存储扩容）`, 'error');
+      } else {
+        toast(`上传 ${file.name} 失败: ${e.message}`, 'error');
+      }
+    }
   }
   await syncNow();
   toast('附件上传完成', 'success');
@@ -2733,11 +2746,11 @@ async function openSettingsModal() {
   closeApikeyCreatedBox();
   showModal(els.settingsModal, els.settingsTabAppearance);
   updateNotifyButton();
-  await refreshApikeyList();
+  await Promise.all([refreshApikeyList(), refreshBillingInfo()]);
 }
 
 function switchSettingsTab(tab) {
-  ['appearance', 'notifications', 'account', 'apikey', 'about'].forEach((key) => {
+  ['appearance', 'notifications', 'account', 'apikey', 'billing', 'about'].forEach((key) => {
     const active = key === tab;
     const tabEl = $(`settings-tab-${key}`);
     const panelEl = $(`settings-panel-${key}`);
@@ -2750,6 +2763,7 @@ function switchSettingsTab(tab) {
   });
   if (tab === 'account' && els.settingsSyncStatus) els.settingsSyncStatus.textContent = els.syncText.textContent;
   if (tab === 'notifications') updateNotifyButton();
+  if (tab === 'billing' || tab === 'apikey') refreshBillingInfo();
 }
 
 function closeSettingsModal() {
@@ -2797,7 +2811,171 @@ async function createApiKey() {
     els.apikeyCreatedBox.classList.remove('hidden');
     await refreshApikeyList();
     toast('Key 已创建，请立即复制保存', 'success');
-  } catch (e) { toast(e.message, 'error'); }
+  } catch (e) {
+    if (e.code === 'PRO_REQUIRED') {
+      toast('创建 API Key 需要开通 Pro 永久买断版', 'error');
+      updateApikeyProGate(false);
+    } else {
+      toast(e.message, 'error');
+    }
+  }
+}
+
+let billingState = { entitlement: null, products: [] };
+
+function fmtQuotaBytes(bytes) {
+  if (bytes == null || !Number.isFinite(Number(bytes))) return '不限';
+  const n = Number(bytes);
+  if (n >= Number.MAX_SAFE_INTEGER / 2) return '不限';
+  if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2).replace(/\.00$/, '') + ' GB';
+  return fmtSize(n);
+}
+
+function fmtPriceYuan(cents) {
+  return '¥' + ((Number(cents) || 0) / 100).toFixed(2).replace(/\.00$/, '');
+}
+
+async function refreshBillingInfo() {
+  if (!state.token || !els.billingPlanName) return;
+  try {
+    const [entitlement, products] = await Promise.all([
+      api('/api/billing/entitlement'),
+      api('/api/billing/products'),
+    ]);
+    billingState = { entitlement, products: Array.isArray(products) ? products : [] };
+    renderBillingPanel();
+  } catch (e) {
+    if (els.billingPlanMeta) els.billingPlanMeta.textContent = '加载权益信息失败: ' + e.message;
+  }
+}
+
+function updateApikeyProGate(hasPro) {
+  if (els.apikeyProBanner) els.apikeyProBanner.classList.toggle('hidden', !!hasPro);
+  if (els.apikeyCreate) els.apikeyCreate.disabled = !hasPro;
+  if (els.apikeyName) els.apikeyName.disabled = !hasPro;
+}
+
+function renderBillingPanel() {
+  const ent = billingState.entitlement;
+  if (!ent) return;
+  const hasPro = !!ent.proLifetime;
+  updateApikeyProGate(hasPro);
+
+  els.billingPlanName.textContent = hasPro ? 'CloudTodo Pro 永久买断版' : '免费版';
+  els.billingPlanBadge.textContent = hasPro ? 'Pro 永久有效' : (ent.deployMode === 'self-hosted' ? '自部署未激活' : '免费版');
+  els.billingPlanBadge.classList.toggle('is-pro', hasPro);
+  const metaParts = [];
+  if (hasPro && ent.proActivatedAt) metaParts.push('激活于 ' + fmtLocalDate(ent.proActivatedAt));
+  if (ent.cloudActive && ent.cloudExpireAt) metaParts.push('官方云扩容有效至 ' + fmtLocalDate(ent.cloudExpireAt));
+  else metaParts.push('云存储按系统基础配额生效');
+  els.billingPlanMeta.textContent = metaParts.join(' · ');
+
+  const used = Number(ent.storageUsedBytes || 0);
+  const quota = Number(ent.storageQuotaBytes || 0);
+  if (!ent.storageQuotaEnforced) {
+    els.billingStorageText.textContent = `${fmtQuotaBytes(used)} / 不限（自部署模式）`;
+    els.billingStoragePct.textContent = '无限制';
+    els.billingStorageBar.style.width = '0%';
+    els.billingStorageBar.classList.remove('is-exceeded');
+    els.billingStorageWarn.classList.add('hidden');
+  } else {
+    const pct = quota > 0 ? Math.min(100, Math.round((used / quota) * 100)) : 0;
+    els.billingStorageText.textContent = `${fmtQuotaBytes(used)} / ${fmtQuotaBytes(quota)}`;
+    els.billingStoragePct.textContent = `${pct}%`;
+    els.billingStorageBar.style.width = `${pct}%`;
+    els.billingStorageBar.classList.toggle('is-exceeded', !!ent.storageExceeded);
+    els.billingStorageWarn.classList.toggle('hidden', !ent.storageExceeded);
+  }
+
+  const products = billingState.products || [];
+  if (!products.length) {
+    els.billingProducts.innerHTML = '<div class="apikey-empty">暂无在售方案</div>';
+  } else {
+    els.billingProducts.innerHTML = products.map((p) => {
+      const tag = p.productType === 'LICENSE' ? '永久买断' : `${p.durationDays || 365} 天扩容`;
+      const btnLabel = ent.vibepayEnabled ? 'VibePay 购买' : '支付维护中';
+      const btnDisabled = ent.vibepayEnabled ? '' : ' disabled';
+      return `<div class="billing-product-item">
+        <div class="billing-product-main">
+          <div class="billing-product-title">${escapeHtml(p.name)} <span class="billing-mini-tag">${escapeHtml(tag)}</span></div>
+          <div class="billing-muted">${escapeHtml(p.description || '')}</div>
+        </div>
+        <div class="billing-product-side">
+          <strong class="billing-price">${fmtPriceYuan(p.priceCents)}</strong>
+          <button class="btn btn-primary" type="button" data-buy-product="${attr(p.id)}"${btnDisabled}>${btnLabel}</button>
+        </div>
+      </div>`;
+    }).join('');
+    els.billingProducts.querySelectorAll('[data-buy-product]').forEach((b) =>
+      b.addEventListener('click', () => createBillingOrder(b.dataset.buyProduct)));
+  }
+
+  const licenses = ent.licenses || [];
+  if (!licenses.length) {
+    els.billingLicenses.innerHTML = '<div class="apikey-empty">开通 Pro 永久买断版后，此处将展示您的自部署 License Key。</div>';
+  } else {
+    els.billingLicenses.innerHTML = licenses.map((l) => {
+      const statusText = l.licenseStatus === 'ACTIVE' ? '有效' : '已吊销';
+      return `<div class="billing-license-item">
+        <div class="apikey-item-main">
+          <code class="billing-license-key">${escapeHtml(l.licenseKey)}</code>
+          <div class="apikey-item-meta">${escapeHtml(statusText)}${l.boundInstanceId ? ' · 已绑定 ' + escapeHtml(l.boundInstanceId) : ' · 未绑定实例'}</div>
+        </div>
+        <button class="btn btn-outline" type="button" data-copy-license="${attr(l.licenseKey)}">复制</button>
+      </div>`;
+    }).join('');
+    els.billingLicenses.querySelectorAll('[data-copy-license]').forEach((b) =>
+      b.addEventListener('click', () => copyTextValue(b.dataset.copyLicense)));
+  }
+}
+
+async function redeemCode() {
+  const code = (els.billingRedeemInput.value || '').trim();
+  if (!code) { toast('请输入兑换码', 'error'); els.billingRedeemInput.focus(); return; }
+  els.billingRedeemBtn.disabled = true;
+  try {
+    const res = await api('/api/billing/redeem', { method: 'POST', body: JSON.stringify({ code }) });
+    els.billingRedeemInput.value = '';
+    if (res && res.entitlement) {
+      billingState.entitlement = res.entitlement;
+      renderBillingPanel();
+    } else {
+      await refreshBillingInfo();
+    }
+    toast('兑换成功，权益已生效', 'success');
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    els.billingRedeemBtn.disabled = false;
+  }
+}
+
+async function createBillingOrder(productId) {
+  try {
+    const res = await api('/api/billing/orders', {
+      method: 'POST',
+      body: JSON.stringify({ productId, channel: 'VIBEPAY' }),
+    });
+    if (res && res.payUrl) {
+      window.open(res.payUrl, '_blank', 'noopener');
+      toast('已创建订单，请在新页面完成付款', 'success');
+    } else {
+      toast('订单已创建: ' + (res && res.order ? res.order.orderNo : ''), 'success');
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function copyTextValue(text) {
+  if (!text) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard api');
+    await navigator.clipboard.writeText(text);
+    toast('已复制到剪贴板', 'success');
+  } catch (e) {
+    toast('复制失败，请手动选中复制', 'error');
+  }
 }
 
 async function revokeApiKey(id) {
@@ -3575,8 +3753,13 @@ function bindEvents() {
   // 设置
   els.btnSettings.addEventListener('click', openSettingsModal);
   els.settingsModalClose.addEventListener('click', closeSettingsModal);
-  ['appearance', 'notifications', 'account', 'apikey', 'about'].forEach((tab) =>
+  ['appearance', 'notifications', 'account', 'apikey', 'billing', 'about'].forEach((tab) =>
     $(`settings-tab-${tab}`).addEventListener('click', () => switchSettingsTab(tab)));
+  if (els.btnApikeyGotoBilling) els.btnApikeyGotoBilling.addEventListener('click', () => switchSettingsTab('billing'));
+  if (els.billingRedeemBtn) els.billingRedeemBtn.addEventListener('click', redeemCode);
+  if (els.billingRedeemInput) els.billingRedeemInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); redeemCode(); }
+  });
   els.settingsThemeChoices.querySelectorAll('[data-theme-mode]').forEach((b) =>
     b.addEventListener('click', () => {
       setThemeMode(b.dataset.themeMode);

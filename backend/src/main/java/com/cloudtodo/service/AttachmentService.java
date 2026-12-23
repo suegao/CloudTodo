@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
+import com.cloudtodo.commercial.service.EntitlementService;
 import com.cloudtodo.dto.AttachmentDto;
 import com.cloudtodo.entity.Attachment;
 import com.cloudtodo.entity.TodoTask;
@@ -41,6 +42,7 @@ public class AttachmentService {
     private final TodoTaskRepository taskRepository;
     private final StorageService storageService;
     private final CurrentUserService currentUserService;
+    private final EntitlementService entitlementService;
 
     /** 上传任务附件：写入存储后落库存元数据 */
     @Transactional
@@ -56,6 +58,7 @@ public class AttachmentService {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("上传文件不能为空");
         }
+        entitlementService.checkStorageQuota(user.getId(), file.getSize());
         String originalName = file.getOriginalFilename() == null ? "unnamed" : file.getOriginalFilename();
         String key = buildKey(originalName);
         String contentType = file.getContentType() == null ? "application/octet-stream" : file.getContentType();
@@ -114,7 +117,8 @@ public class AttachmentService {
         try {
             storageService.delete(attachment.getStorageKey());
         } catch (Exception e) {
-            // 物理文件删除失败不影响软删除记录
+            log.warn("物理文件删除失败 attachmentId={} storageKey={}: {}", attachment.getId(),
+                    attachment.getStorageKey(), e.getMessage());
         }
         log.info("删除附件完成 attachmentId={} storageKey={}", attachment.getId(), attachment.getStorageKey());
     }
@@ -133,7 +137,8 @@ public class AttachmentService {
             try {
                 storageService.delete(a.getStorageKey());
             } catch (Exception e) {
-                // 物理文件删除失败不影响记录清除标记
+                log.warn("彻底清除附件物理文件失败 attachmentId={} storageKey={}: {}", a.getId(),
+                        a.getStorageKey(), e.getMessage());
             }
         }
         attachmentRepository.saveAll(list);
@@ -145,6 +150,8 @@ public class AttachmentService {
             try {
                 return storageService.createDownloadUrl(a.getStorageKey(), a.getContentType(), a.getOriginalName());
             } catch (Exception e) {
+                log.warn("生成 MinIO 预签名下载地址失败 attachmentId={} storageKey={}: {}", a.getId(),
+                        a.getStorageKey(), e.getMessage());
                 return null;
             }
         }

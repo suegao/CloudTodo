@@ -4,12 +4,15 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
+import com.cloudtodo.commercial.CommercialErrorCodes;
+import com.cloudtodo.commercial.service.EntitlementService;
 import com.cloudtodo.config.JwtService;
 import com.cloudtodo.dto.AuthResponse;
 import com.cloudtodo.dto.LoginRequest;
 import com.cloudtodo.dto.RegisterRequest;
 import com.cloudtodo.dto.UserDto;
 import com.cloudtodo.entity.User;
+import com.cloudtodo.exception.ApiException;
 import com.cloudtodo.exception.ConflictException;
 import com.cloudtodo.exception.UnauthorizedException;
 import com.cloudtodo.repository.UserRepository;
@@ -35,6 +38,7 @@ public class AuthService {
     private final CurrentUserService currentUserService;
     private final AuthRateLimiter authRateLimiter;
     private final AuthCryptoService authCryptoService;
+    private final EntitlementService entitlementService;
 
     public java.util.Map<String, Object> cryptoKeyInfo() {
         return authCryptoService.keyInfo("default");
@@ -54,6 +58,7 @@ public class AuthService {
                 .displayName(req.displayName().trim())
                 .build();
         user = userRepository.save(user);
+        entitlementService.initDefaultEntitlement(user.getId());
         log.info("用户注册完成 userId={} email={}", user.getId(), email);
         return buildAuthResponse(user);
     }
@@ -64,8 +69,9 @@ public class AuthService {
         String email = req.email().trim().toLowerCase();
         log.info("用户登录 email={}", email);
         authRateLimiter.check(ip, email);
+        User user;
         try {
-            User user = userRepository.findByEmail(email)
+            user = userRepository.findByEmail(email)
                     .orElseThrow(() -> {
                         log.warn("用户登录失败：邮箱不存在 email={}", email);
                         return new UnauthorizedException("邮箱或密码错误");
@@ -75,12 +81,16 @@ public class AuthService {
                 throw new UnauthorizedException("邮箱或密码错误");
             }
             authRateLimiter.success(ip, email);
-            log.info("用户登录成功 userId={} email={}", user.getId(), email);
-            return buildAuthResponse(user);
         } catch (RuntimeException e) {
             authRateLimiter.failure(ip, email);
             throw e;
         }
+        if (Boolean.FALSE.equals(user.getStatus())) {
+            log.warn("用户登录被拒：账号已停用 email={} userId={}", email, user.getId());
+            throw ApiException.forbidden(CommercialErrorCodes.ACCOUNT_DISABLED, "账号已停用，请联系管理员");
+        }
+        log.info("用户登录成功 userId={} email={}", user.getId(), email);
+        return buildAuthResponse(user);
     }
 
     /** 获取当前登录用户信息 */

@@ -1,5 +1,7 @@
 package com.cloudtodo.service;
 
+import com.cloudtodo.commercial.Feature;
+import com.cloudtodo.commercial.service.EntitlementService;
 import com.cloudtodo.dto.ApiKeyCreatedDto;
 import com.cloudtodo.dto.ApiKeyDto;
 import com.cloudtodo.entity.ApiKey;
@@ -52,6 +54,7 @@ public class ApiKeyService {
 
     private final ApiKeyRepository apiKeyRepository;
     private final CurrentUserService currentUserService;
+    private final EntitlementService entitlementService;
 
     /** 创建 API Key：明文仅本次返回（入库只存哈希），日志同样只打前缀 */
     @Transactional
@@ -61,6 +64,7 @@ public class ApiKeyService {
             throw new BadRequestException("名称不能为空");
         }
         User user = currentUserService.get();
+        entitlementService.requireFeature(user.getId(), Feature.API_KEY);
         if (apiKeyRepository.countByUserAndDeletedFalse(user) >= MAX_KEYS_PER_USER) {
             throw new ConflictException("API Key 数量已达上限（" + MAX_KEYS_PER_USER + " 个），请先吊销不再使用的 Key");
         }

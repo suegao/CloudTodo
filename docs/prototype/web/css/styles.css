@@ -2013,3 +2013,76 @@ html[data-theme="dark"] .btn-ghost:hover { background: rgba(255, 255, 255, .1); 
 @media (max-width: 640px) {
   .detail-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------------- 浼氬憳涓庡瓨鍌紙鍟嗕笟鍖?MVP锛?---------------- */
+.settings-panel-billing { gap: var(--sp-2); }
+.billing-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.billing-status-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.billing-badge {
+  font-size: var(--fs-xs);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.billing-badge.is-pro {
+  background: var(--primary-subtle);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+.billing-muted { font-size: var(--fs-xs); color: var(--text-2); line-height: 1.5; }
+.billing-storage-row { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); }
+.billing-progress { height: 8px; border-radius: 999px; background: var(--surface); overflow: hidden; border: 1px solid var(--border); }
+.billing-progress-fill { height: 100%; background: var(--primary); transition: width .2s ease; }
+.billing-progress-fill.is-exceeded { background: var(--danger, #d13438); }
+.billing-warn { font-size: var(--fs-xs); color: var(--danger, #d13438); line-height: 1.5; }
+.billing-pro-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 10px);
+  background: var(--primary-subtle);
+  border: 1px solid var(--primary);
+}
+.billing-pro-banner-text { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--text-2); }
+.billing-pro-banner-text strong { font-size: var(--fs-sm); color: var(--text); }
+.billing-products, .billing-licenses { display: flex; flex-direction: column; gap: 8px; }
+.billing-product-item, .billing-license-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.billing-product-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.billing-product-title { font-size: var(--fs-sm); font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.billing-mini-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.billing-product-side { display: flex; align-items: center; gap: 10px; flex: none; }
+.billing-price { font-size: var(--fs-md); color: var(--primary); }
+.billing-license-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>枫哥待办 - 多端云同步</title>
-  <link rel="stylesheet" href="/css/styles.css?v=16">
+  <link rel="stylesheet" href="/css/styles.css?v=17">
   <link rel="stylesheet" href="/css/focus-habits.css?v=1">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍁</text></svg>">
 </head>
@@ -740,6 +740,9 @@
           <button id="settings-tab-apikey" role="tab" aria-selected="false" aria-controls="settings-panel-apikey" class="settings-nav-item" type="button" aria-pressed="false">
             <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-key"></use></svg></span><span>API Key</span>
           </button>
+          <button id="settings-tab-billing" role="tab" aria-selected="false" aria-controls="settings-panel-billing" class="settings-nav-item" type="button" aria-pressed="false">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-sparkles"></use></svg></span><span>会员与存储</span>
+          </button>
           <button id="settings-tab-about" role="tab" aria-selected="false" aria-controls="settings-panel-about" class="settings-nav-item" type="button" aria-pressed="false">
             <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-info"></use></svg></span><span>关于</span>
           </button>
@@ -805,6 +808,13 @@
             </div>
           </div>
           <div id="settings-panel-apikey" role="tabpanel" aria-labelledby="settings-tab-apikey" class="settings-panel settings-panel-apikey hidden">
+            <div id="apikey-pro-banner" class="billing-pro-banner hidden">
+              <div class="billing-pro-banner-text">
+                <strong>MCP 与 API Key 为 Pro 永久买断版专属功能</strong>
+                <span>已有 Key 仍可查看或吊销；开通 Pro 后可创建新 Key 并接入 MCP。</span>
+              </div>
+              <button id="btn-apikey-goto-billing" class="btn btn-primary" type="button">前往开通 Pro</button>
+            </div>
             <div class="apikey-hint">Key 用于 MCP 客户端接入（如 Claude Code / Cherry Studio），长期有效、可随时吊销。仅能访问 MCP 端点，请妥善保管。</div>
             <div id="apikey-created-box" class="apikey-created hidden">
               <div class="apikey-created-title"><svg class="ic ic-sm"><use href="#i-check-circle"></use></svg>已创建「<span id="apikey-created-name"></span>」，完整 Key 仅此一次展示</div>
@@ -820,6 +830,39 @@
               <input id="apikey-name" class="text-input" type="text" maxlength="128" placeholder="新建 Key，名称便于辨认用途，如：Claude Code">
               <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
             </div>
+          </div>
+          <div id="settings-panel-billing" role="tabpanel" aria-labelledby="settings-tab-billing" class="settings-panel settings-panel-billing hidden">
+            <div class="settings-section-title">当前方案</div>
+            <div id="billing-status-card" class="billing-card">
+              <div class="billing-status-head">
+                <strong id="billing-plan-name">加载中…</strong>
+                <span id="billing-plan-badge" class="billing-badge">免费版</span>
+              </div>
+              <div id="billing-plan-meta" class="billing-muted">正在获取权益状态…</div>
+            </div>
+
+            <div class="settings-section-title">云附件存储</div>
+            <div class="billing-card">
+              <div class="billing-storage-row">
+                <span id="billing-storage-text">0 B / 100 MB</span>
+                <span id="billing-storage-pct" class="billing-muted">0%</span>
+              </div>
+              <div class="billing-progress"><div id="billing-storage-bar" class="billing-progress-fill" style="width:0%"></div></div>
+              <div id="billing-storage-warn" class="billing-warn hidden">已超过当前存储配额，仅禁止新上传附件；既有附件仍可正常浏览、下载与删除。</div>
+            </div>
+
+            <div class="settings-section-title">兑换码核销</div>
+            <div class="settings-key-row">
+              <input id="billing-redeem-input" class="text-input" type="text" maxlength="64" placeholder="输入兑换码，如 CTD-R-XXXX-XXXX">
+              <button id="billing-redeem-btn" class="btn btn-primary" type="button">立即兑换</button>
+            </div>
+            <div class="settings-note">微信付款用户购买兑换码后在此一键核销，权益立即生效。</div>
+
+            <div class="settings-section-title">购买方案</div>
+            <div id="billing-products" class="billing-products"></div>
+
+            <div class="settings-section-title">我的自部署 License</div>
+            <div id="billing-licenses" class="billing-licenses"></div>
           </div>
           <div id="settings-panel-about" role="tabpanel" aria-labelledby="settings-tab-about" class="settings-panel hidden">
             <div class="about-brand"><span class="about-logo">🍁</span><div><strong>枫哥待办</strong><span>CloudTodo Web</span></div></div>
@@ -874,7 +917,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
   <script src="/js/emoji-data.js?v=3"></script>
-  <script src="/js/app.js?v=19"></script>
+  <script src="/js/app.js?v=20"></script>
   <script src="/js/focus-habits.js?v=2"></script>
 </body>
 </html>

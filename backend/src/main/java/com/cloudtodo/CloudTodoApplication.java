@@ -2,6 +2,7 @@ package com.cloudtodo;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * CloudTodo 后端服务入口。
@@ -10,6 +11,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 页面: http://localhost:8080
  */
 @SpringBootApplication
+@EnableScheduling
 public class CloudTodoApplication {
 
     /** Spring Boot 启动入口 */

@@ -1953,7 +1953,7 @@ function openSettingsModal() {
 }
 
 function switchSettingsTab(tab) {
-  const tabs = ['appearance', 'notifications', 'account', 'apikey', 'about'];
+  const tabs = ['appearance', 'notifications', 'account', 'apikey', 'billing', 'about'];
   tabs.forEach((key) => {
     const nav = $(`settings-tab-${key}`);
     const panel = $(`settings-panel-${key}`);
@@ -2704,7 +2704,7 @@ function bindEvents() {
   // 弹窗：设置（外观 / 提醒 / 账号与同步 / API Key / 关于）
   els.btnSettings.addEventListener('click', openSettingsModal);
   els.settingsModalClose.addEventListener('click', closeSettingsModal);
-  ['appearance', 'notifications', 'account', 'apikey', 'about'].forEach((tab) =>
+  ['appearance', 'notifications', 'account', 'apikey', 'billing', 'about'].forEach((tab) =>
     $(`settings-tab-${tab}`).addEventListener('click', () => switchSettingsTab(tab)));
   els.settingsThemeChoices.querySelectorAll('[data-theme-mode]').forEach((b) =>
     b.addEventListener('click', () => {

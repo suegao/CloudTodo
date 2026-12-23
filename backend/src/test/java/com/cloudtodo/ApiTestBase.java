@@ -1,5 +1,9 @@
 package com.cloudtodo;
 
+import com.cloudtodo.commercial.entity.UserEntitlement;
+import com.cloudtodo.commercial.repository.UserEntitlementRepository;
+import com.cloudtodo.entity.User;
+import com.cloudtodo.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +13,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 
@@ -30,8 +36,32 @@ abstract class ApiTestBase {
     @Autowired
     protected ObjectMapper objectMapper;
 
+    @Autowired
+    protected UserRepository userRepository;
+
+    @Autowired
+    protected UserEntitlementRepository userEntitlementRepository;
+
     protected String randomEmail() {
         return "u" + UUID.randomUUID().toString().substring(0, 8) + "@test.com";
+    }
+
+    /** 注册新用户并开通 Pro 永久买断权益（供 API Key / MCP 功能回归测试） */
+    protected String registerProAndLogin() throws Exception {
+        String email = randomEmail();
+        String token = registerAndLogin(email);
+        grantProByEmail(email);
+        return token;
+    }
+
+    /** 为指定邮箱用户授予 Pro 永久买断权益 */
+    protected User grantProByEmail(String email) {
+        User user = userRepository.findByEmail(email).orElseThrow();
+        UserEntitlement ent = userEntitlementRepository.findByUserIdAndDeletedFalse(user.getId()).orElseThrow();
+        ent.setProLifetime(true);
+        ent.setProActivatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        userEntitlementRepository.save(ent);
+        return user;
     }
 
     /** 注册新用户并返回 token */

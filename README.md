@@ -80,10 +80,33 @@ CloudTodo/
 │       └── ui/                     # Compose 界面
 │           ├── screens/            # 登录 / 主界面 / 任务详情 / 日历视图
 │           └── adaptive/           # 自适应布局（折叠屏双栏 + 铰链感知 + 常驻导航栏）
+├── admin-web/                      # 管理后台 SPA（Vue3 + Vite + Element Plus，独立部署）
 └── docs/
-    ├── API.md                     # API 文档
+    ├── API.md                     # API 文档（含会员/订单/管理后台接口）
+    ├── ADMIN-WEB.md               # 管理后台构建、部署与安全说明
     ├── 竞品对比-Microsoft-ToDo.md  # 与微软 To Do 差异分析（含路线图）
     └── 竞品对比-滴答清单.md        # 与滴答清单差异分析（含路线图）
+```
+
+## 商业化与部署模式
+
+后端内置两种部署模式，由 `CLOUDTODO_DEPLOY_MODE` 控制，**默认 `self-hosted`**：
+
+| 模式 | 适用场景 | MCP / API Key | 附件配额 | 管理后台菜单 |
+|---|---|---|---|---|
+| `self-hosted`（默认） | 开源自部署 | 实例存在有效 License 即解锁 | 不限（用自建磁盘/MinIO） | 概览 / 用户 / License |
+| `saas` | 官方云运营 | 用户购买 Pro 永久买断版 | 免费 100MB + 云扩容套餐 | 概览 / 用户 / 订单 / 商品与兑换码 / License |
+
+- 商品与初始 SKU 由 `V3__commercial_and_admin.sql` 内置（`LIFETIME_PRO` 永久买断、`CLOUD_1Y_5G` 云扩容）。
+- 存量库升级时 `EntitlementBackfillRunner` 会自动为老用户补齐免费权益记录（幂等）。
+- 在线支付默认关闭，配置 `VIBEPAY_*` 并置 `VIBEPAY_ENABLED=true` 后启用（`alipay.trade.page.pay` 收单 + `alipay.trade.refund` 原路退款）。
+
+```bash
+# 管理后台必配：独立于 C 端的 JWT 密钥（≥32 字节，缺失或使用示例值会直接启动失败）
+export CLOUDTODO_ADMIN_JWT_SECRET='请替换为随机 32+ 字节'
+# 首个超管（admin_users 为空时初始化；密码留空则随机生成，非 dev 环境写入 ./data/admin-init-password.txt）
+export ADMIN_INIT_USERNAME=admin
+export ADMIN_INIT_PASSWORD='请设置强密码'
 ```
 
 ## 快速开始

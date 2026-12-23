@@ -2,9 +2,11 @@ package com.cloudtodo.repository;
 
 import com.cloudtodo.entity.Attachment;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,4 +31,17 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long> {
 
     /** 增量同步：updatedAt 晚于 since 的全部附件（含软删除） */
     List<Attachment> findByUserExternalIdAndUpdateTimeAfter(String userId, LocalDateTime since);
+
+    /** 汇总单个用户未删除附件总字节数（存储配额校验） */
+    @Query("select coalesce(sum(a.size), 0) from Attachment a where a.user.externalId = :userId and a.deleted = false")
+    long sumSizeByUserExternalIdAndDeletedFalse(@Param("userId") String userId);
+
+    /** 批量汇总多个用户未删除附件总字节数（管理后台列表用） */
+    @Query("select a.user.externalId, coalesce(sum(a.size), 0) from Attachment a "
+            + "where a.user.externalId in :userIds and a.deleted = false group by a.user.externalId")
+    List<Object[]> sumSizeByUserExternalIdsAndDeletedFalse(@Param("userIds") Collection<String> userIds);
+
+    /** 汇总全站未删除附件总字节数（看板用） */
+    @Query("select coalesce(sum(a.size), 0) from Attachment a where a.deleted = false")
+    long sumTotalActiveStorageBytes();
 }

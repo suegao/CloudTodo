@@ -332,8 +332,80 @@ POST /api/sync/push
 - **审计字段**：所有表由服务端自动填充 `createdBy/createdAt/updatedBy/updatedAt`。创建人/修改人为当前登录用户 ID；注册建号等无认证上下文的系统写库默认填 `SYSTEM`。
 - `createdBy/updatedBy` **仅落库**：不出现在任何 REST/MCP 响应中，也不接受客户端提交。`createdAt/updatedAt` 由服务端填充并在各实体响应/pull 中返回；其中 `updatedAt` 是同步协议接受的 LWW 水位线字段。
 
+## 会员、订单与兑换（`/api/billing`）
+
+商业化模块按 `cloudtodo.deploy-mode` 分两种模式：
+
+| 模式 | 取值 | 权益判定 | 附件配额 |
+|---|---|---|---|
+| 自部署（默认） | `self-hosted` | 实例存在 `ACTIVE` License 即解锁 MCP/API Key | 不限 |
+| 官方云运营 | `saas` | `user_entitlements.pro_lifetime=true` 解锁 MCP/API Key | 免费额度 + `CLOUD_SUB` 套餐扩容 |
+
+阈值由 `cloudtodo.commercial.free-storage-quota-bytes`（默认 100MB）控制。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/billing/entitlement` | 当前用户权益、存储用量、License 列表 |
+| GET | `/api/billing/products` | 在售商品（按价格升序） |
+| GET | `/api/billing/orders` | 我的订单 |
+| POST | `/api/billing/orders` | 创建支付订单 `{productId, channel?}`（当前仅 `VIBEPAY`） |
+| POST | `/api/billing/redeem` | 核销兑换码 `{code}`，返回 `{order, entitlement}` |
+| POST | `/api/billing/webhook/vibepay` | 支付宝异步通知（免登录，RSA2 验签） |
+
+`EntitlementDto` 关键字段：`deployMode / proLifetime / cloudActive / cloudExpireAt / storageQuotaEnforced /
+storageUsedBytes / storageQuotaBytes / storageExceeded / vibepayEnabled / enabledFeatures[] / licenses[]`。
+
+行为约定：
+
+- **下单幂等**：同用户 + 同商品在 `pendingOrderReuseMinutes`（默认 5 分钟）内的未支付订单会被复用，仅重新生成支付链接，不产生新订单。
+- **订单超时**：待支付订单超过 `pendingOrderExpireMinutes`（默认 120 分钟）由定时任务置为 `CLOSED`。
+- **回调幂等**：`PENDING -> PAID` 加悲观锁；重复回调直接返回已支付订单，不重复叠加有效期、不重复签发 License；金额与订单不一致直接拒绝。
+- **回调响应**：成功返回 `200 success`；任何失败（渠道未启用、验签失败、订单异常）返回 `200 failure`，由网关按协议重试。
+- **MCP 门禁**：非 Pro 用户访问 `/mcp/**` 返回 `403 PRO_REQUIRED`；已停用账号一律 `403 ACCOUNT_DISABLED`。
+- **附件配额**：超限仅拦截新上传（`403 STORAGE_QUOTA_EXCEEDED`），列表/下载/删除不受影响；配额校验对用户权益行加悲观锁，避免并发上传突破上限。
+
+## 管理后台（`/api/admin`）
+
+独立鉴权：使用**独立密钥**签发的 JWT（`scope=admin`），与 C 端令牌互不通用；命中 `/api/admin/**` 时由独立安全链处理。
+
+认证方式（二者皆可）：
+
+1. 登录响应写入 **HttpOnly + SameSite=Strict** 的会话 Cookie `ct_admin_token`（`path=/api/admin`），浏览器端无需接触令牌；
+2. `Authorization: Bearer <token>`（脚本/联调），登录响应体仍返回 `token` 与 `expiresAt`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/admin/auth/login` | 管理员登录（受 IP+账号窗口限流保护） |
+| POST | `/api/admin/auth/logout` | 清除会话 Cookie（204） |
+| GET | `/api/admin/auth/me` | 当前管理员 |
+| GET | `/api/admin/capabilities` | 按部署模式下发菜单与能力清单 |
+| GET | `/api/admin/dashboard/overview` | 看板统计（用户/订单/营收/License/存储） |
+| GET | `/api/admin/users` | 用户分页检索（`keyword/enabled/proOnly/page/size`） |
+| PUT | `/api/admin/users/{id}/status` | 启用/停用 `{enabled}` |
+| PUT | `/api/admin/users/{id}/entitlement` | 手工调权 `{proLifetime?, issueLicenseIfPro?, extendCloudDays?, storageQuotaBytes?, clearCloud?}` |
+| GET | `/api/admin/orders` | 订单检索（`keyword/payStatus/channel/page/size`） |
+| POST | `/api/admin/orders/manual` | 手动补单并发权 `{userId, productId, amountCents?, remark?}` |
+| POST | `/api/admin/orders/{id}/mark-paid` | 标记已支付并结算 `{channelTradeNo?, remark?}` |
+| POST | `/api/admin/orders/{id}/refund` | 退款 `{remark?, offline?}` |
+| GET/POST/PUT | `/api/admin/products`、`/api/admin/products/{id}` | 商品 SKU 管理 |
+| GET/POST | `/api/admin/redeem-codes`、`/batch`、`/{id}/void` | 兑换码检索 / 批量生成（≤500） / 作废 |
+| GET/POST | `/api/admin/licenses`、`/{id}/unbind`、`/{id}/revoke` | License 检索 / 强制解绑 / 吊销 |
+
+退款语义（重要）：
+
+- `offline=false`（默认）：调用渠道原路退款（`alipay.trade.refund`），**渠道成功后才**置 `REFUNDED`、回收权益、吊销 License；
+- 渠道不支持在线退款 → `409 PAYMENT_REFUND_UNSUPPORTED`，提示先线下退款再用 `offline=true` 提交；
+- 渠道退款失败 → `502 PAYMENT_REFUND_FAILED`，订单保持 `PAID`，可重试；
+- `offline=true`：登记为线下退款（兑换码/手动补单/微信转账场景），跳过渠道调用。
+
+审计：退款、补单、标记已付、调权、封禁、商品变更、License 解绑/吊销、兑换码生成/核销/作废都会写入
+`admin_audit_logs`（操作者类型/ID/名称、动作、目标、详情），供对账与追责。
+
 ## 错误格式
 
 ```json
-{ "timestamp": "...", "status": 400, "error": "Bad Request", "message": "标题: 任务标题不能为空", "path": "/api/tasks" }
+{ "timestamp": "...", "status": 400, "error": "Bad Request", "code": "PRO_REQUIRED", "message": "标题: 任务标题不能为空", "path": "/api/tasks" }
 ```
+
+`code` 仅在命中业务错误码时出现（`PRO_REQUIRED` / `STORAGE_QUOTA_EXCEEDED` / `ACCOUNT_DISABLED` /
+`PAYMENT_UNAVAILABLE` / `PAYMENT_REFUND_UNSUPPORTED` / `PAYMENT_REFUND_FAILED`），其余场景保持旧响应结构不变。

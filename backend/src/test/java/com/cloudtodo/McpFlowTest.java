@@ -38,7 +38,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void initialize_returnsProtocolInfoAndSession() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         MvcResult result = mockMvc.perform(post("/mcp")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -67,7 +67,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void toolsList_returnsAllFourteenTools() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode tools = rpcResponse(token, session,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").path("result").path("tools");
@@ -88,7 +88,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void notification_returns202WithoutBody() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         mockMvc.perform(post("/mcp")
                         .header("Authorization", "Bearer " + token)
@@ -101,7 +101,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void ping_returnsEmptyResult() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode resp = rpcResponse(token, session,
                 "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"ping\"}");
@@ -111,7 +111,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void getMethod_returns405() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         mockMvc.perform(get("/mcp").header("Authorization", "Bearer " + token))
                 .andExpect(status().isMethodNotAllowed());
     }
@@ -120,7 +120,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void createAndRead_fullFlow() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
 
         // 创建分组
@@ -181,7 +181,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void createFolderAndList_basic() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode folder = toolResult(token, session, """
                 {"jsonrpc":"2.0","id":20,"method":"tools/call","params":{
@@ -198,7 +198,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void createTask_withoutTitle_returnsIsError() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode resp = rpcResponse(token, session, """
                 {"jsonrpc":"2.0","id":30,"method":"tools/call","params":{
@@ -209,7 +209,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void createTask_withInvalidRepeatType_returnsIsError() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode resp = rpcResponse(token, session, """
                 {"jsonrpc":"2.0","id":31,"method":"tools/call","params":{
@@ -219,7 +219,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void getTask_notFound_returnsIsError() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode resp = rpcResponse(token, session, """
                 {"jsonrpc":"2.0","id":32,"method":"tools/call","params":{
@@ -229,7 +229,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void unknownTool_returnsInvalidParams() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode resp = rpcResponse(token, session,
                 "{\"jsonrpc\":\"2.0\",\"id\":33,\"method\":\"tools/call\",\"params\":{\"name\":\"no_such_tool\"}}");
@@ -238,7 +238,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void unknownMethod_returnsMethodNotFound() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         JsonNode resp = rpcResponse(token, session,
                 "{\"jsonrpc\":\"2.0\",\"id\":34,\"method\":\"resources/list\"}");
@@ -247,7 +247,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void malformedJson_returnsParseError() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         mockMvc.perform(post("/mcp")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -268,7 +268,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void missingSession_returns404() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         mockMvc.perform(post("/mcp")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -278,7 +278,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void wrongProtocolVersionHeader_returns400() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         mockMvc.perform(post("/mcp")
                         .header("Authorization", "Bearer " + token)
@@ -291,9 +291,9 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void sessionBoundToUser_otherUserSessionRejected() throws Exception {
-        String tokenA = registerAndLogin();
+        String tokenA = registerProAndLogin();
         String sessionA = initialize(tokenA);
-        String tokenB = registerAndLogin();
+        String tokenB = registerProAndLogin();
         mockMvc.perform(post("/mcp")
                         .header("Authorization", "Bearer " + tokenB)
                         .header("Mcp-Session-Id", sessionA)
@@ -304,7 +304,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void deleteSession_thenRequestsRejected() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         mockMvc.perform(delete("/mcp")
                         .header("Authorization", "Bearer " + token)
@@ -320,14 +320,14 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void dataIsolation_otherUserSeesNothing() throws Exception {
-        String tokenA = registerAndLogin();
+        String tokenA = registerProAndLogin();
         String sessionA = initialize(tokenA);
         JsonNode created = rpcResponse(tokenA, sessionA, """
                 {"jsonrpc":"2.0","id":50,"method":"tools/call","params":{
                 "name":"create_task","arguments":{"title":"用户A的私有任务"}}}""");
         Assertions.assertFalse(created.path("result").path("isError").asBoolean());
 
-        String tokenB = registerAndLogin();
+        String tokenB = registerProAndLogin();
         String sessionB = initialize(tokenB);
         JsonNode resp = rpcResponse(tokenB, sessionB, """
                 {"jsonrpc":"2.0","id":51,"method":"tools/call","params":{
@@ -339,7 +339,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void habitsAndCheckins_fullFlow() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
 
         // 创建习惯（不传 id，由服务端生成）
@@ -399,7 +399,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void focusSessionsAndSummary_fullFlow() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         LocalDate day = LocalDate.of(2026, 12, 2);
         Instant now = Instant.now();
@@ -447,13 +447,13 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void habitsAreIsolatedBetweenUsers() throws Exception {
-        String tokenA = registerAndLogin();
+        String tokenA = registerProAndLogin();
         String sessionA = initialize(tokenA);
         String habitId = toolResult(tokenA, sessionA, """
                 {"jsonrpc":"2.0","id":80,"method":"tools/call","params":{
                 "name":"create_habit","arguments":{"name":"用户A的习惯"}}}""").path("id").asText();
 
-        String tokenB = registerAndLogin();
+        String tokenB = registerProAndLogin();
         String sessionB = initialize(tokenB);
         Assertions.assertEquals(0, toolResult(tokenB, sessionB, """
                 {"jsonrpc":"2.0","id":81,"method":"tools/call","params":{"name":"list_habits","arguments":{}}}""").size());
@@ -465,7 +465,7 @@ class McpFlowTest extends ApiTestBase {
 
     @Test
     void dateArguments_areValidated() throws Exception {
-        String token = registerAndLogin();
+        String token = registerProAndLogin();
         String session = initialize(token);
         // list_focus_sessions 缺 from/to
         JsonNode missing = rpcResponse(token, session, """

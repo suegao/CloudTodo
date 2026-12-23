@@ -23,7 +23,7 @@ public class GlobalExceptionHandler {
     /** 业务异常：按异常携带的状态码返回 */
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiError> handleApi(ApiException e, WebRequest request) {
-        return build(e.getStatus().value(), e.getStatus().getReasonPhrase(), e.getMessage(), request);
+        return build(e.getStatus().value(), e.getStatus().getReasonPhrase(), e.getCode(), e.getMessage(), request);
     }
 
     /** 参数校验失败（@Valid 注解）：汇总所有字段错误信息返回 400 */
@@ -69,8 +69,12 @@ public class GlobalExceptionHandler {
 
     /** 统一构造错误响应体（path 去掉描述前缀只留请求路径） */
     private ResponseEntity<ApiError> build(int status, String error, String message, WebRequest request) {
+        return build(status, error, null, message, request);
+    }
+
+    private ResponseEntity<ApiError> build(int status, String error, String code, String message, WebRequest request) {
         String path = request.getDescription(false).replace("uri=", "");
         return ResponseEntity.status(status)
-                .body(new ApiError(Instant.now(), status, error, message, path));
+                .body(new ApiError(Instant.now(), status, error, code, message, path));
     }
 }

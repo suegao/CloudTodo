@@ -765,6 +765,9 @@
           <button id="settings-tab-apikey" class="settings-nav-item" type="button">
             <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-key"></use></svg></span><span>API Key</span>
           </button>
+          <button id="settings-tab-billing" class="settings-nav-item" type="button">
+            <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-sparkles"></use></svg></span><span>会员与存储</span>
+          </button>
           <button id="settings-tab-about" class="settings-nav-item" type="button">
             <span class="settings-nav-icon"><svg class="ic ic-sm"><use href="#i-info"></use></svg></span><span>关于</span>
           </button>
@@ -849,6 +852,63 @@
             <div class="settings-key-row">
               <input id="apikey-name" class="text-input" type="text" maxlength="128" placeholder="新建 Key，名称便于辨认用途，如：Claude Code">
               <button id="apikey-create" class="btn btn-primary" type="button">创建 Key</button>
+            </div>
+          </div>
+          <!-- 面板：会员与存储（商业化） -->
+          <div id="settings-panel-billing" class="settings-panel settings-panel-billing hidden">
+            <div class="settings-section-title">当前方案</div>
+            <div class="billing-card">
+              <div class="billing-status-head">
+                <strong>免费版</strong>
+                <span class="billing-badge">免费版</span>
+              </div>
+              <div class="billing-muted">云存储按系统基础配额生效（原型演示数据）</div>
+            </div>
+
+            <div class="settings-section-title">云附件存储</div>
+            <div class="billing-card">
+              <div class="billing-storage-row">
+                <span>32.4 MB / 100 MB</span>
+                <span class="billing-muted">32%</span>
+              </div>
+              <div class="billing-progress"><div class="billing-progress-fill" style="width:32%"></div></div>
+              <div class="billing-warn hidden">已超过当前存储配额，仅禁止新上传附件；既有附件仍可正常浏览、下载与删除。</div>
+            </div>
+
+            <div class="settings-section-title">兑换码核销</div>
+            <div class="settings-key-row">
+              <input class="text-input" type="text" maxlength="64" placeholder="输入兑换码，如 CTD-R-XXXX-XXXX">
+              <button class="btn btn-primary" type="button">立即兑换</button>
+            </div>
+            <div class="settings-note">微信付款用户购买兑换码后在此一键核销，权益立即生效。</div>
+
+            <div class="settings-section-title">购买方案</div>
+            <div class="billing-products">
+              <div class="billing-product-item">
+                <div class="billing-product-main">
+                  <div class="billing-product-title">CloudTodo Pro 永久买断版 <span class="billing-mini-tag">永久买断</span></div>
+                  <div class="billing-muted">永久解锁 MCP 接入、API Key 管理，附带 1 个自部署 License。</div>
+                </div>
+                <div class="billing-product-side">
+                  <strong class="billing-price">¥99</strong>
+                  <button class="btn btn-primary" type="button">VibePay 购买</button>
+                </div>
+              </div>
+              <div class="billing-product-item">
+                <div class="billing-product-main">
+                  <div class="billing-product-title">官方云存储扩容 5GB（1 年） <span class="billing-mini-tag">365 天扩容</span></div>
+                  <div class="billing-muted">将官方云附件总额度扩容至 5GB，支持重复叠加延期。</div>
+                </div>
+                <div class="billing-product-side">
+                  <strong class="billing-price">¥49</strong>
+                  <button class="btn btn-primary" type="button">VibePay 购买</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section-title">我的自部署 License</div>
+            <div class="billing-licenses">
+              <div class="apikey-empty">开通 Pro 永久买断版后，此处将展示您的自部署 License Key。</div>
             </div>
           </div>
           <!-- 面板：关于 -->

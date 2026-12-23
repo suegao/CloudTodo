@@ -16,6 +16,11 @@ CloudTodo 后端内置 [MCP](https://modelcontextprotocol.io/)（Model Context P
 - Key 以 `ctk_` 开头，**长期有效、仅限 MCP 端点**，可随时在管理弹窗中吊销（立即生效）
 - 完整 Key 仅创建时展示一次，请立即保存；丢失只能吊销后重建
 
+> **权益要求（saas 模式）**：MCP 接入与 API Key 创建属于 CloudTodo Pro 永久买断版专属能力，
+> 未开通时访问 `/mcp` 返回 `403 PRO_REQUIRED`，已停用账号返回 `403 ACCOUNT_DISABLED`。
+> `self-hosted`（默认）模式下实例激活有效 License 即对全部用户开放，不限制附件配额。
+> 权益状态可在 Web 端「设置 → 会员与存储」查看。
+
 ### 2. 配置 MCP 客户端
 
 以 Claude Code 为例（其他客户端同理，关键是 HTTP 传输 + Authorization 头）：

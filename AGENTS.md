@@ -11,6 +11,10 @@ cd backend && mvn test                # 全量测试（单元 + MockMvc 集成�
 cd backend && mvn package             # 打包 target/cloudtodo-backend-1.0.0.jar
 SPRING_PROFILES_ACTIVE=h2 mvn spring-boot:run   # 切回 H2 零依赖模式（文件库 ./data/cloudtodo-db）
 
+# 管理后台（Vue3 + Vite + Element Plus，默认 5174，/api 代理到后端 12313）
+cd admin-web && npm run dev          # 本地开发
+cd admin-web && npm run build        # 产出 dist/（纯静态，Nginx 托管 + 反代 /api）
+
 # Android（Kotlin + Compose，Gradle 8.8，minSdk 26 / target 35）
 cd android && ./gradlew assembleDebug       # 产出 app/build/outputs/apk/debug/
 cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTest + AdaptiveLayoutPolicyTest）
@@ -21,6 +25,10 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTe
 ## 目录与架构边界
 
 - `backend/src/main/java/com/cloudtodo/`：controller → service → repository 分层；entity 为 JPA 实体，dto 为出入参；全局用 Lombok（`@RequiredArgsConstructor` 构造注入），不要写手写构造器/getter。
+- `backend/.../commercial/`：商业化域（商品 SKU、订单状态机、用户权益、License、兑换码、`payment/` 支付通道抽象 + VibePay 实现）。
+- `backend/.../admin/`：管理后台域（`security/` 独立 JWT + 方法级权限、`controller/`、`service/`），与 C 端鉴权彻底隔离。
+- `backend/.../audit/`：后台敏感操作审计（`admin_audit_logs`，退款/补单/调权/封禁/吊销等必须留痕）。
+- `admin-web/`：管理后台 SPA（Vue3 + Vite + Element Plus），独立部署，见 `docs/ADMIN-WEB.md`。
 - `backend/.../storage/`：`StorageService` 抽象 + 本地/MinIO 双实现，由 `STORAGE_TYPE` 环境变量切换；改附件逻辑必须同时兼顾两种实现。
 - `backend/.../mcp/`：内置 MCP 服务端（Streamable HTTP，`POST /mcp`，JSON-RPC 2.0，复用 Web 端 JWT）；7 个工具在 `McpToolHandlers`，新增工具须同步更新 `docs/MCP.md`。
 - `backend/.../static/`：Web SPA，全部逻辑集中在单文件 `js/app.js`（约 1300 行）。
@@ -41,6 +49,10 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTe
 - **PUT 为全量覆盖语义**；Jackson 配置 `default-property-inclusion: non_null`。
 - **安全**：无状态 JWT（HS256）+ BCrypt；`SecurityConfig` 中放行 `/api/auth/**`、`/h2-console/**`、静态 GET；其余全部鉴权且按用户隔离数据，新接口默认即受保护，不要绕过 `CurrentUserService` 取当前用户。
 - **日期解析**：统一走 `util/DateUtil`（宽松解析多种格式）；快速添加语法解析在 `util/SmartParseUtil`。日期相关测试必须固定日期（参考 `SmartParseUtilTest` 的 `TODAY` 常量，此前因时间依赖出过 flaky）。
+- **商业化部署模式**：`CLOUDTODO_DEPLOY_MODE` 默认 `self-hosted`（开源自部署不限配额、License 解锁 MCP）；`saas` 才启用免费 100MB 配额 + Pro 买断门禁。改默认值前先想清楚对自部署用户的影响。
+- **管理后台鉴权**：独立密钥 `CLOUDTODO_ADMIN_JWT_SECRET`（≥32 字节，缺失/过短/示例值直接启动失败），令牌 `scope=admin`，C 端令牌与管理令牌互不通用；登录后下发 HttpOnly + SameSite=Strict Cookie，前端不存 token。
+- **后台角色边界**：`SUPER_ADMIN` 可动钱与发权；`OPS` 只读 + 启停用户/解绑 License/作废兑换码。新增后台写接口必须用 `@PreAuthorize(AdminPermissions.SUPER_ADMIN_ONLY)` 显式收口。
+- **退款语义**：`refundOrder(id, remark, offline)`；默认走渠道原路退款（`alipay.trade.refund`），渠道成功后才置 `REFUNDED` 并回收权益；已线下退款必须传 `offline=true`，不要出现「只改库、钱没退」。
 
 ## 已知坑
 
@@ -51,6 +63,9 @@ cd android && ./gradlew testDebugUnitTest   # JVM 单元测试（CloudTodoUnitTe
 - **Android 前台服务类型牵涉 Google Play 审核**：番茄钟/白噪音服务声明为 `specialUse`（清单 4 处声明缺一不可），上架 Play 需在控制台申报 `Foreground service types`，sideload/内部分发不受影响；规则、申报文案与替代方案见 `docs/ANDROID-FOREGROUND-SERVICE.md`。
 - **H2 模式的数据库路径是相对 CWD 的**（`./data/cloudtodo-db`，仅 `SPRING_PROFILES_ACTIVE=h2` 时使用）：本工作区的运行数据在仓库根 `data/`（已 gitignore，含 H2 文件库和 `uploads/` 附件）；从 `backend/` 目录直接启动会另建一份库。勿提交任何 `*.db` / `data/` 产物。
 - **MCP 文档端口与本地默认不一致**：`docs/MCP.md` 示例用 8087（部署环境覆盖值），仓库 `application.yml` 默认是 8080；以 `application.yml` / 实际环境为准。
+- **管理后台未配置 `CLOUDTODO_ADMIN_JWT_SECRET` 会启动失败**：这是故意的 fail-fast，不要为了「能起来」把默认值写回 `application.yml`。随机初始超管密码非 dev 环境写入 `./data/admin-init-password.txt`，首次登录后删除。
+- **存量库升级会执行权益回填**：`EntitlementBackfillRunner` 启动时按批为老用户补 `user_entitlements`（幂等）。若老用户查询权益仍 404，先看该 Runner 日志。
+- **`orders.create_time` 由 JPA Auditing 强制写入**：构造「历史订单」类测试需用 SQL 回拨时间，`Order.builder().createTime(...)` 会被 `@CreatedDate` 覆盖。
 - **README 目录树与实际有出入**（如 Android `data/` 各子包描述），以磁盘与 git 实际文件为准。
 
 ## 敏感区域改动前先读
