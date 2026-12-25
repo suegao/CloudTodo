@@ -159,6 +159,12 @@ export function TaskDetailPanel() {
   const [stepInput, setStepInput] = useState('');
   const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  // 记录 pointerdown 起点是否位于详情面板与豁免白名单之外，防止详情内拖选到外部松手时误关
+  const pointerDownOutsideRef = useRef(false);
+  // 用 ref 跟踪预览弹窗状态，避免监听器因 preview 变化重注册而晚于 Radix Dialog 注册
+  const previewOpenRef = useRef(false);
+  previewOpenRef.current = preview != null;
 
   useEffect(() => {
     if (task) {
@@ -172,6 +178,86 @@ export function TaskDetailPanel() {
       if (preview) URL.revokeObjectURL(preview.url);
     };
   }, [preview]);
+
+  // 外部点击 / Escape 自动收起详情
+  useEffect(() => {
+    if (!visible) return;
+
+    // 面板内、Radix Portal 浮层/Toast、任务列表/日历任务触发元素均豁免关闭
+    const EXEMPT_SELECTOR = [
+      '[data-radix-popper-content-wrapper]',
+      '[role="dialog"]',
+      '[role="alertdialog"]',
+      '[role="listbox"]',
+      '[role="menu"]',
+      '[data-sonner-toast]',
+      '[data-task-trigger]',
+    ].join(', ');
+    // 页面存在打开的弹窗/浮层时，点击与 Escape 优先交给它们处理
+    const OPEN_OVERLAY_SELECTOR = [
+      '[data-radix-popper-content-wrapper]',
+      '[role="dialog"]',
+      '[role="alertdialog"]',
+      '[role="listbox"]',
+      '[role="menu"]',
+    ].join(', ');
+
+    const isOutsideExempt = (target: Node): boolean => {
+      const el = target instanceof Element ? target : target.parentElement;
+      if (!el) return false;
+      if (panelRef.current?.contains(el)) return false;
+      if (el.closest(EXEMPT_SELECTOR)) return false;
+      return true;
+    };
+
+    const hasOpenOverlay = (): boolean => {
+      if (previewOpenRef.current) return true;
+      return !!document.querySelector(OPEN_OVERLAY_SELECTOR);
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      // 存在打开的弹窗/浮层时，本次交互优先交给浮层处理，不触发详情收起
+      if (hasOpenOverlay()) {
+        pointerDownOutsideRef.current = false;
+        return;
+      }
+      const target = e.target;
+      if (!(target instanceof Node)) {
+        pointerDownOutsideRef.current = false;
+        return;
+      }
+      pointerDownOutsideRef.current = isOutsideExempt(target);
+    };
+
+    const onClick = (e: MouseEvent) => {
+      const startedOutside = pointerDownOutsideRef.current;
+      pointerDownOutsideRef.current = false;
+      if (!startedOutside) return;
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+      // 目标已从 document 卸载（如 Radix 选项点击后浮层关闭），无法可靠判定，视为内部交互
+      if (!target.isConnected || !document.contains(target)) return;
+      if (!isOutsideExempt(target)) return;
+      if (hasOpenOverlay()) return;
+      selectTask(null);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (hasOpenOverlay()) return;
+      selectTask(null);
+    };
+
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick);
+    // 捕获阶段监听 Escape，确保在上层 Dialog/Popover 自身关闭前先判定浮层存在
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [visible, selectTask]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -311,6 +397,7 @@ export function TaskDetailPanel() {
 
   return (
     <aside
+      ref={panelRef}
       className="flex h-full w-[370px] shrink-0 flex-col border-l bg-background animate-fade-in"
       role="region"
       aria-label="任务详情"

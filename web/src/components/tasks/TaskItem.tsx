@@ -127,6 +127,7 @@ export function TaskItem({
       ref={draggable ? setNodeRef : undefined}
       style={style}
       data-id={t.id}
+      data-task-trigger="true"
       onClick={(e) => {
         e.stopPropagation();
         if (longPressFired.current) {

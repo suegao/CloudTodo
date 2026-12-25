@@ -304,6 +304,7 @@ export function TaskList() {
               >
                 <button
                   type="button"
+                  data-task-trigger="true"
                   className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                   onClick={() => selectTask(t.id)}
                 >
