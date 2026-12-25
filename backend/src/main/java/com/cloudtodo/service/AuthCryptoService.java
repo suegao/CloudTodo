@@ -39,6 +39,8 @@ public class AuthCryptoService {
     private final ObjectMapper objectMapper;
     private PublicKey publicKey;
     private PrivateKey privateKey;
+    /** 实际加载后的公钥 PEM（支持 public-key 配置为 file:/path，客户端需要拿到 PEM 本身） */
+    private String publicKeyPem;
 
     @PostConstruct
     public void init() {
@@ -53,7 +55,9 @@ public class AuthCryptoService {
         }
         try {
             KeyFactory factory = KeyFactory.getInstance("RSA");
-            publicKey = factory.generatePublic(new X509EncodedKeySpec(decodePem(readKey(properties.getPublicKey()), "PUBLIC KEY")));
+            String publicPem = readKey(properties.getPublicKey());
+            publicKey = factory.generatePublic(new X509EncodedKeySpec(decodePem(publicPem, "PUBLIC KEY")));
+            publicKeyPem = publicPem;
             privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(decodePem(readKey(properties.getPrivateKey()), "PRIVATE KEY")));
             if (((java.security.interfaces.RSAPublicKey) publicKey).getModulus().bitLength() < 2048
                     || ((java.security.interfaces.RSAPrivateKey) privateKey).getModulus().bitLength() < 2048) {
@@ -71,7 +75,9 @@ public class AuthCryptoService {
     }
 
     public Map<String, Object> keyInfo(String keyId) {
-        return Map.of("keyId", keyId, "algorithm", ALGORITHM, "publicKey", properties.getPublicKey(),
+        // 返回加载后的 PEM；public-key 配置为 file:/path 时不能把配置值直接下发给客户端
+        String pem = publicKeyPem != null ? publicKeyPem : properties.getPublicKey();
+        return Map.of("keyId", keyId, "algorithm", ALGORITHM, "publicKey", pem,
                 "publicKeyFingerprint", properties.getFingerprint(), "issuedAt", Instant.now().toString(),
                 "expiresAt", Instant.now().plusSeconds(properties.getReplayTtlSeconds()).toString());
     }

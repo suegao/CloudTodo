@@ -34,6 +34,8 @@ backend/.openidea/
 node_modules/
 admin-web/dist/
 admin-web/.env*.local
+web/node_modules/
+web/dist/
 
 # ------------ 原型验证工具页（本地用） ------------
 docs/prototype/web/_verify/

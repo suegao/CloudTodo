@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+ * 设计 Token：浅色 / 深色双主题 + 基础字号缩放
+ * 与旧版 data-theme / data-font-size 语义保持一致（ct_theme / ct_font_size）
+ * ============================================================ */
+@layer base {
+  :root {
+    --font-sans: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+
+    --background: 0 0% 100%;
+    --foreground: 222 20% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 20% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 20% 14%;
+    --primary: 217 73% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 20% 96%;
+    --secondary-foreground: 222 20% 20%;
+    --muted: 220 20% 96%;
+    --muted-foreground: 220 10% 46%;
+    --accent: 217 73% 96%;
+    --accent-foreground: 217 73% 38%;
+    --destructive: 0 68% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 16% 90%;
+    --input: 220 16% 88%;
+    --ring: 217 73% 48%;
+    --sidebar: 220 24% 97%;
+    --sidebar-foreground: 222 18% 24%;
+    --radius: 0.65rem;
+  }
+
+  [data-theme='dark'] {
+    --background: 222 24% 9%;
+    --foreground: 210 20% 96%;
+    --card: 222 22% 12%;
+    --card-foreground: 210 20% 96%;
+    --popover: 222 22% 13%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 217 80% 62%;
+    --primary-foreground: 222 40% 10%;
+    --secondary: 222 16% 18%;
+    --secondary-foreground: 210 20% 92%;
+    --muted: 222 16% 18%;
+    --muted-foreground: 218 12% 62%;
+    --accent: 217 40% 22%;
+    --accent-foreground: 210 20% 94%;
+    --destructive: 0 65% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 14% 22%;
+    --input: 222 14% 26%;
+    --ring: 217 80% 62%;
+    --sidebar: 222 22% 11%;
+    --sidebar-foreground: 210 18% 88%;
+  }
+
+  /* 基础字号缩放：settings 中的小 / 标准 / 大 */
+  html {
+    font-size: 15px;
+  }
+  html[data-font-size='small'] {
+    font-size: 13.5px;
+  }
+  html[data-font-size='large'] {
+    font-size: 16.5px;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.18);
+  }
+
+  /* 细滚动条，贴近工具类应用的克制观感 */
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.28);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.45);
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  /* 标题栏拖拽手柄 */
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+}

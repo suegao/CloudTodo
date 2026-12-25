@@ -132,9 +132,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/billing/webhook/**").permitAll()
                         // H2 控制台
                         .requestMatchers("/h2-console/**").permitAll()
-                        // 静态 Web 端资源
-                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/css/**", "/js/**",
-                                "/favicon.ico", "/error").permitAll()
+                        // 静态 Web 端资源（Vite 构建产物：index.html + /assets/** 哈希资源 + manifest 等）
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/icons/**",
+                                "/vite.svg", "/manifest.webmanifest", "/favicon.ico", "/error").permitAll()
                         // Swagger UI 静态资源（页面与 OpenAPI JSON 仍需 JWT）
                         .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         // MCP 端点：Web 登录 JWT 或 API Key 均可

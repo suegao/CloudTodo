@@ -2,7 +2,7 @@
 
 CloudTodo 是一个复刻微软 Microsoft To Do 核心功能的待办应用，包含：
 
-- **Web 端**：Spring Boot 托管的单页应用（原生 JS，零构建依赖）
+- **Web 端**：Spring Boot 托管的单页应用，前端源码位于 `web/`（React 18 + TypeScript + Vite + Tailwind CSS + shadcn/ui），构建产物输出到 `backend/src/main/resources/static/`
 - **Android 端**：Kotlin + Jetpack Compose（离线优先，Room 缓存 + 增量同步）
 - **后端**：Spring Boot 3.3 + JPA + MySQL（可选 H2 零依赖模式）+ JWT 账号体系
 - **附件存储**：可切换 **本地磁盘** / **MinIO 对象存储（S3 兼容）**
@@ -65,8 +65,15 @@ CloudTodo/
 │       │   ├── application.yml     # 默认配置（默认激活 MySQL + 本地存储）
 │       │   ├── application-mysql.yml
 │       │   ├── application-h2.yml  # 零依赖本地模式（SPRING_PROFILES_ACTIVE=h2）
-│       │   └── static/             # Web 端 SPA（index.html / css / js）
-│       └── test/java/com/cloudtodo/  # 151 个单元/集成测试
+│       │   └── static/             # Web 端构建产物（index.html + assets/*，由 web/ 工程 npm run build 生成）
+│       └── test/java/com/cloudtodo/  # 单元/集成测试
+├── web/                            # Web 端前端工程（React 18 + TypeScript + Vite + Tailwind + shadcn/ui）
+│   ├── package.json / vite.config.ts / tailwind.config.ts / components.json
+│   └── src/
+│       ├── components/             # ui（shadcn 基础组件）/ layout / landing / auth / tasks / calendar / focus / habits / modals / common
+│       ├── lib/                    # api.ts（HTTP 客户端）/ auth-crypto.ts（登录信封加密）/ quick-parse.ts / notifications.ts / utils.ts
+│       ├── store/                  # Zustand 全局仓库（数据 + 同步 + 偏好 + 番茄钟）
+│       └── types/api.ts            # 后端 DTO 类型定义
 ├── android/                        # Android 端（Kotlin + Compose）
 │   ├── settings.gradle.kts / build.gradle.kts / gradle.properties
 │   └── app/src/main/java/com/cloudtodo/android/
@@ -151,6 +158,27 @@ java -jar target/cloudtodo-backend-1.0.0.jar
 
 bucket 不存在时会自动创建；附件下载返回 7 天有效的预签名 URL。
 当前生效的存储模式可通过 `GET /api/system/storage-info` 或 Web 端左下角徽标查看。
+
+### 3.5 Web 前端开发与构建（`web/`）
+
+Web 端为独立前端工程（React 18 + TypeScript + Vite + Tailwind CSS + shadcn/ui），采用「方案 A」托管：
+开发期由 Vite 代理 `/api` 到 Spring Boot，生产构建直接写回 `backend/src/main/resources/static/`，保持单 Jar 一键启动。
+
+```bash
+cd web
+npm install
+npm run dev                  # 本地开发（默认代理 /api -> http://127.0.0.1:8080，可用 VITE_API_PROXY_TARGET 覆盖）
+npx tsc --noEmit             # TypeScript 类型检查
+npm test                     # 前端单测（信封加密 / 智能语法解析，Vitest）
+npm run build                # 构建并输出到 ../backend/src/main/resources/static（清空旧产物）
+npm run build:standalone     # 输出到 web/dist（供 Nginx 独立托管，/api 反代到后端）
+```
+
+- 构建产物为 `static/index.html` + `static/assets/*`（哈希 JS/CSS）+ `manifest.webmanifest` / `vite.svg`；Spring Security 已对 `GET /`、`/index.html`、`/assets/**`、`/vite.svg`、`/manifest.webmanifest` 匿名放行。
+- 路由采用单页视图状态驱动（无 History 子路径），不会与 `/api/**`、`/mcp/**`、`/h2-console/**`、`/swagger-ui/**` 冲突。
+- 设置项沿用既有 `localStorage` 键名（`ct_token`、`ct_last_sync`、`ct_theme`、`ct_font_size`、`ct_sort`、`ct_auto_sync`、`ct_notify_sound`、`ct_notify_summary`）与专注/习惯本地键，刷新后偏好保持。
+- 登录/注册自动兼容 `/api/auth/crypto-key` 公钥信封加密（AES-256-GCM + RSA-OAEP-256、AAD 固定字段顺序、公钥指纹 TOFU 缓存）；后端未启用（404）时自动回落明文。
+- 修改 Web 界面后请重新执行 `npm run build`，将产物一并提交（`.gitignore` 仅忽略 `web/node_modules/` 与 `web/dist/`）。
 
 ### 4. 构建 Android 端
 
